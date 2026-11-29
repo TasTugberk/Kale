@@ -1,12 +1,12 @@
-# Kale'yi üretime kurmak
+# Kale'yi canlı ortama kurmak
 
 [English](guide.en.md) · **Türkçe**
 
-Bu kılavuz, Kale'yi bir sunucuya ilk kez kuracak ve sonra işletecek kişi için. Boş bir Linux sunucudan başlayıp çalışan bir AuthService'e, yönetim arayüzüne ve kayıtlı ilk uygulamaya kadar gidiyor. Ardından günlük işleri anlatıyor: yedek, sürüm yükseltme, sağlık kontrolü, loglar.
+Bu kılavuz, Kale'yi bir sunucuya ilk kez kuracak ve sonra işletecek kişi için. Boş bir Linux sunucudan başlayıp çalışan bir AuthService'e, yönetim arayüzüne ve kayıtlı ilk uygulamaya kadar gidiyor. Ardından günlük işleri anlatıyor: yedek, sürüm yükseltme, sağlık denetimi, loglar.
 
 Her şey **rootless Podman** ile, depodaki `Containerfile`'lardan yapılan konteynerlerde çalışıyor. Windows'ta (Podman machine) farklı olan yerlerde kısa bir **Windows** notu var.
 
-> **Gerçekten denendi.** Aşağıdaki adımlar tek bir makinede, üretime benzer bir kurulumla çalıştırıldı: `ASPNETCORE_ENVIRONMENT=Production`, kendinden imzalı bir CA ve ondan sunucu sertifikaları, bir Data Protection sertifikası, Kestrel'de HTTP ve gRPC için TLS, önde bir reverse proxy, bütün sırlar Podman secret olarak, bir de `Kale.Auth.Client` kullanan ve AuthService'e TLS ile bağlanan bir uygulama (SampleApp). Bu kurulum [`deploy/`](../../deploy) klasöründe; tek komutla ayağa kalkıyor (2. bölüm). Denenmemiş birkaç şey **(denenmedi)** diye işaretli.
+> **Gerçekten denendi.** Aşağıdaki adımlar tek bir makinede, canlı ortama benzer bir kurulumla çalıştırıldı: `ASPNETCORE_ENVIRONMENT=Production`, kendinden imzalı bir CA ve ondan sunucu sertifikaları, bir Data Protection sertifikası, Kestrel'de HTTP ve gRPC için TLS, önde bir reverse proxy, bütün sırlar Podman secret olarak, bir de `Kale.Auth.Client` kullanan ve AuthService'e TLS ile bağlanan bir uygulama (SampleApp). Bu kurulum [`deploy/`](../../deploy) klasöründe; tek komutla ayağa kalkıyor (2. bölüm). Denenmemiş birkaç şey **(denenmedi)** diye işaretli.
 
 ## İçindekiler
 
@@ -28,7 +28,7 @@ Her şey **rootless Podman** ile, depodaki `Containerfile`'lardan yapılan konte
 16. [Yedek ve geri yükleme](#16-yedek-ve-geri-yükleme)
 17. [Sürüm yükseltme ve sertifika yenileme](#17-sürüm-yükseltme-ve-sertifika-yenileme)
 18. [Sunucu yeniden başlayınca](#18-sunucu-yeniden-başlayınca)
-19. [Sağlık kontrolü ve loglar](#19-sağlık-kontrolü-ve-loglar)
+19. [Sağlık denetimi ve loglar](#19-sağlık-denetimi-ve-loglar)
 20. [Sorun giderme](#20-sorun-giderme)
 21. [Windows notları](#21-windows-notları)
 
@@ -40,7 +40,7 @@ Her şey **rootless Podman** ile, depodaki `Containerfile`'lardan yapılan konte
         ▼
  ┌────────────────┐  https, yeniden şifreli  ┌──────────────────────────────────────┐
  │ reverse proxy  │ ───────────────────────▶ │ AuthService  (8443'te Kestrel TLS:    │
- │ (burada Caddy) │                          │  giriş sayfaları, token'lar,          │
+ │ (burada Caddy) │                          │  giriş sayfaları, belirteçler,        │
  │                │                          │  yönetim API'si, uygulamalara gRPC)   │
  │                │  http (iç ağ)            └───────────────┬──────────────────────┘
  │                │ ─────────▶ yönetim arayüzü (Next.js, :8083)│
@@ -48,16 +48,16 @@ Her şey **rootless Podman** ile, depodaki `Containerfile`'lardan yapılan konte
                                                         PostgreSQL
 ```
 
-- **AuthService** (bir ya da daha çok kopya): giriş sayfaları, token'lar (OpenID Connect), yönetim API'si (`/admin/api`) ve uygulamaların çağırdığı gRPC API'si. **Yalnızca HTTPS** konuşur, tek bir porttan; hem HTTP/1.1 hem gRPC (HTTP/2) aynı porttan geçer.
-- **Yönetim arayüzü** (tam olarak **bir** kopya: yöneticilerin oturumlarını bellekte tutar): uygulamalar, kullanıcılar, roller ve gruplar buradan yönetilir.
-- **PostgreSQL**: her şey burada, token imzalama anahtarları da (şifreli olarak).
-- Genel sertifikayı taşıyan bir **reverse proxy**. AuthService'e giden trafiği **yeniden TLS ile** gönderir: uygulamaların gRPC çağrıları HTTP/2 ister, AuthService de şifresiz HTTP/2'ye yalnızca geliştirme ortamında izin verir (10. bölüm).
+- **AuthService** (bir ya da daha çok kopya): giriş sayfaları, belirteçler (OpenID Connect), yönetim API'si (`/admin/api`) ve uygulamaların çağırdığı gRPC API'si. **Yalnızca HTTPS** konuşur, tek bir porttan; hem HTTP/1.1 hem gRPC (HTTP/2) aynı porttan geçer.
+- **Yönetim arayüzü** (yalnızca **tek** kopya: yöneticilerin oturumlarını bellekte tutar): uygulamalar, kullanıcılar, roller ve gruplar buradan yönetilir.
+- **PostgreSQL**: her şey burada, belirteç imzalama anahtarları da (şifreli olarak).
+- Dışarıya açık adların sertifikasını taşıyan bir **reverse proxy**. AuthService'e giden trafiği **yeniden TLS ile** gönderir: uygulamaların gRPC çağrıları HTTP/2 ister, AuthService de şifresiz HTTP/2'ye yalnızca geliştirme ortamında izin verir (10. bölüm).
 
-Uygulamalar başka yerlerde çalışır. AuthService'e onun genel adresinden ulaşırlar; token'lar için de gRPC için de HTTPS ile.
+Uygulamalar başka yerlerde çalışır. AuthService'e onun genel adresinden ulaşırlar; belirteçler için de gRPC için de HTTPS ile.
 
 ## 2. Önce kendi makinenizde deneyin
 
-[`deploy/`](../../deploy) klasörü, bu kılavuzun denendiği üretime benzer kurulumu içeriyor. Sunucuya kurmadan önce bir kez kendi makinenizde çalıştırın. Kendi adlarını, 9443 portunu ve kendi volume'larını kullandığı için geliştirme ortamına dokunmaz:
+[`deploy/`](../../deploy) klasörü, bu kılavuzun denendiği, canlı ortama benzer kurulumu içeriyor. Sunucuya kurmadan önce bir kez kendi makinenizde çalıştırın. Kendi adlarını, 9443 portunu ve kendi volume'larını kullandığı için geliştirme ortamına dokunmaz:
 
 ```bash
 podman machine start                 # yalnızca macOS ve Windows'ta, her yeniden başlatmadan sonra bir kez
@@ -92,7 +92,7 @@ Kılavuzun geri kalanı aynı kurulumu gerçek bir sunucu için adım adım anla
 Gerekenler:
 
 - Podman (denemede 6.1) ve podman-compose 1.6 kurulu **bir Linux sunucu** (`podman compose` onu çağırır). Konteynerleri çalıştıracak, root olmayan bir kullanıcı.
-- **DNS adları**, örneğin AuthService için `auth.example.com`, yönetim arayüzü için `kale-admin.example.com`. AuthService'in adı **issuer** olur: her token onu taşır. Bir kez seçin, sonra değiştirmeyin.
+- **DNS adları**, örneğin AuthService için `auth.example.com`, yönetim arayüzü için `kale-admin.example.com`. AuthService'in adı **issuer** olur: her belirteç onu taşır. Bir kez seçin, sonra değiştirmeyin.
 - Bu adlar için **TLS sertifikaları**: kurumunuzun CA'sından ya da genel bir CA'dan (6. bölüm).
 - **PostgreSQL**: kendi konteyneriniz (örnekteki gibi) ya da yönetilen bir veritabanı (8. bölüm).
 - Komutları çalıştırdığınız makinede `openssl` ve `jq`.
@@ -132,6 +132,7 @@ cp .env.production.example .env
 | Anahtar | Örnek (deneme) | Sunucuda |
 |---|---|---|
 | `AUTHSERVICE_IMAGE`, `ADMIN_UI_IMAGE` | `localhost/kale-authservice:1.0.0` | Kendi imaj adlarınız ve sürüm |
+| `SAMPLEAPP_IMAGE` | `localhost/kale-sampleapp:1.0.0` | Yalnızca baştan sona kontrol için; sunucuda SampleApp'i çıkarın (13. bölüm) |
 | `POSTGRES_IMAGE`, `PROXY_IMAGE` | `postgres:18-alpine`, `caddy:2-alpine` | Aynı |
 | `POSTGRES_DB`, `POSTGRES_USER` | `kale_auth`, `kale` | Aynı |
 | `AUTH_HOST` | `auth.kale.localhost` | `auth.example.com` |
@@ -146,7 +147,7 @@ Satırlar düz `ANAHTAR=DEĞER` olsun; tırnak ve boşluk kullanmayın. Bu dosya
 
 ## 6. Sertifikalar
 
-Kale üç tür sertifikaya ihtiyaç duyar. Hepsi PEM dosyası (`.crt` + `.key`; anahtar parolasız olur ve Podman secret olarak saklanır, 7. bölüm).
+Kale'nin üç tür sertifikası olur. Hepsi PEM dosyası (`.crt` + `.key`; anahtar parolasız olur ve Podman secret olarak saklanır, 7. bölüm).
 
 | Sertifika | Ne için | Nereden |
 |---|---|---|
@@ -162,7 +163,7 @@ openssl req -x509 -newkey rsa:3072 -nodes -keyout certs/dataprotection.key \
   -subj "/CN=Kale Data Protection" -days 3650 -sha256 -out certs/dataprotection.crt
 ```
 
-**Gerçek bir CA olmadan denemek için** `deploy/example-certificates.sh`, `.env` içindeki adlar için örnek bir CA ve iki sunucu sertifikası üretir (`openssl` komutları betiğin içinde). O zaman her istemcinin bu CA'ya güvenmesi gerekir (14. bölüm). Genel bir CA'dan alınmış sertifikalarda elle güvendirilecek bir şey yoktur.
+**Gerçek bir CA olmadan denemek için** `deploy/example-certificates.sh`, `.env` içindeki adlar için örnek bir CA ve iki sunucu sertifikası üretir (`openssl` komutları betiğin içinde). O zaman her istemcinin bu CA'ya güvenmesi gerekir (14. bölüm). Genel bir CA'dan alınmış sertifikalarda elle güven tanımlamanız gerekmez.
 
 Sunucu sertifikalarında DNS adları **Subject Alternative Name** içinde olmalı, `extendedKeyUsage = serverAuth` bulunmalı. `.crt` dosyasına zincirin tamamını koyun (önce sunucu sertifikası, sonra ara sertifikalar).
 
@@ -186,6 +187,8 @@ podman secret create kale_prod_ca_cert               certs/ca.crt   # yalnızca 
 openssl rand -hex 24 | tr -d '\n' | podman secret create kale_prod_postgres_password -
 printf 'Kale-%s' "$(openssl rand -hex 16)" | podman secret create kale_prod_admin_password -
 ```
+
+SampleApp'in (13. bölüm) istemci sırrı için `kale_prod_sample_client_secret` de gerekir: `production-example.sh`, `sample` uygulamasını kaydederken onu oluşturur. SampleApp yoksa gerekmez.
 
 Yönetici parolası AuthService'in kurallarına uymalı (en az 12 karakter; büyük harf, küçük harf, rakam ve sembol içermeli); yukarıdaki komut buna uyar. Sonradan okumak için: `podman secret inspect --showsecret --format '{{.SecretData}}' kale_prod_admin_password`. Akılda kalacak bir parola isterseniz ilk girişten sonra değiştirin.
 
@@ -214,12 +217,12 @@ Yönetilen bir veritabanıyla **(denenmedi)**: denemede kendi konteyneri kullan�
 
 ## 9. AuthService ayarları
 
-Development dışında AuthService, üretim ayarları olmadan açılmayı reddeder; geliştirmeye özel her anahtarı da reddeder. Hepsi aşağıda, `compose.production-example.yaml` içindeki gibi ortam değişkeni olarak (`__`, `:` yerine geçer):
+Development dışında AuthService, canlı ortam ayarları olmadan açılmayı reddeder; geliştirmeye özel her anahtarı da reddeder. Hepsi aşağıda, `compose.production-example.yaml` içindeki gibi ortam değişkeni olarak (`__`, `:` yerine geçer):
 
 | Ayar | Değer | Neden |
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Bütün korumaları açar. `Development`/`Testing` dışındaki her değer açar |
-| `Auth__Issuer` | `https://auth.example.com/` (sondaki `/` ile) | Her token'daki issuer. Zorunlu |
+| `Auth__Issuer` | `https://auth.example.com/` (sondaki `/` ile) | Her belirteçteki issuer. Zorunlu |
 | `ConnectionStrings__AuthDb` + `AuthDb__PasswordFile` | 8. bölüm | |
 | `DataProtection__CertificatePath` + `DataProtection__PrivateKeyPath` | `/run/secrets/kale_prod_dataprotection_cert` / `_key` | Zorunlu: yoksa AuthService açılmaz |
 | `ASPNETCORE_HTTP_PORTS` | boş | Düz HTTP dinleyicisi hiç olmasın |
@@ -232,9 +235,11 @@ Development dışında AuthService, üretim ayarları olmadan açılmayı redded
 
 **İsteğe bağlı, varsayılan olarak kapalı:** `SignIn__AttemptsPerAddress` (`0`, kapalı) ve `SignIn__AttemptWindow` (varsayılan `00:01:00`): bir istemci adresinin, bütün hesaplar toplamında, her AuthService kopyasına bu süre içinde gönderebileceği parola ve iki adımlı giriş kodu sayısı. Sınır aşılınca giriş sayfası "çok fazla deneme" der (HTTP 429, `Retry-After` ile) ve hiçbir şeyi kontrol etmez. IPv6 adresleri /64 başına sayılır. **Bunu yalnızca AuthService istemcilerin gerçek adreslerini görüyorsa açın**: önünde reverse proxy yoksa, proxy bağlantıları olduğu gibi geçiriyorsa (TCP/SNI passthrough) ya da AuthService'in güvendiği bir proxy ise (aşağıdaki `ForwardedHeaders__*`); o zaman istemcinin adresi proxy'nin gönderdiği `X-Forwarded-For`'dan gelir. Güvenmediği bir proxy'nin arkasında bütün kullanıcılar proxy'nin adresinden gelir. Sınır o zaman herkesin denemelerini birlikte sayar: yoğun bir sabah girişler reddedilir, birkaç saniyede bir istek gönderen tek bir betik de herkesin girişini engelleyebilir. Saldırgan bütçeyi herkesle paylaştığı için hiçbir koruma da sağlamaz.
 
-**İsteğe bağlı, varsayılan olarak hiçbiri:** `ForwardedHeaders__KnownProxies__0`, `__1`, ... (adresler) ve `ForwardedHeaders__KnownNetworks__0`, ... (ağlar, ör. `10.89.0.0/24`): AuthService'in `X-Forwarded-For` (istemcinin adresi) ve `X-Forwarded-Proto` (proxy'de `https`) başlıklarına inandığı reverse proxy'ler. Bu başlıkları herkes gönderebilir; yalnızca kendi proxy'lerinizi yazın. Adres ya da ağ olmayan bir değer AuthService'in açılmasını durdurur; `/8`'den (IPv4) ya da `/32`'den (IPv6) geniş bir ağ da. `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` de durdurur: ASP.NET Core'un bu kendi ayarı başlıklara her göndericiden inanırdı. Böyle bir proxy TLS'i kendisi sonlandırıp arkaya düz HTTP/1.1 de gönderebilir (giriş sayfaları, token'lar, yönetim API'si); gRPC ise yine TLS üzerinden HTTP/2 ister (10. bölüm).
+**İsteğe bağlı, varsayılanı boş:** `ForwardedHeaders__KnownProxies__0`, `__1`, ... (adresler) ve `ForwardedHeaders__KnownNetworks__0`, ... (ağlar, ör. `10.89.0.0/24`): AuthService'in `X-Forwarded-For` (istemcinin adresi) ve `X-Forwarded-Proto` (proxy'de `https`) başlıklarına inandığı reverse proxy'ler. Bu başlıkları herkes gönderebilir; yalnızca kendi proxy'lerinizi yazın. Adres ya da ağ olmayan bir değer AuthService'in açılmasını durdurur; `/8`'den (IPv4) ya da `/32`'den (IPv6) geniş bir ağ da. `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` de durdurur: ASP.NET Core'un bu kendi ayarı başlıklara her göndericiden inanırdı. Böyle bir proxy TLS'i kendisi sonlandırıp arkaya düz HTTP/1.1 de gönderebilir (giriş sayfaları, belirteçler, yönetim API'si); gRPC ise yine TLS üzerinden HTTP/2 ister (10. bölüm).
 
-**Compose ağına değil, proxy'nin kendi adresine güvenin.** Ağdaki her konteyner bu başlıkları gönderebilir, ağın geçidi (gateway) de: örnekte bu, yönetim arayüzü, SampleApp ve geçitten gelen bağlantılar (ör. sunucunun kendisinden) demek. Örnekte proxy'nin adresi sabit değil; ona bir adres verin: `compose.production-example.yaml` içinde ağa bir subnet, `proxy`'ye de bir adres (dosyanın sonunda `networks: default: ipam: config: - subnet: 10.89.10.0/24`, proxy'nin `networks: default:` altında `ipv4_address: 10.89.10.10`), ardından `authservice` için `ForwardedHeaders__KnownProxies__0: 10.89.10.10`. **(Örnek kurulumda denenmedi.)** Bundan ayrı olarak, 5 hatalı deneme tek bir hesabı 15 dakika kilitler; yönetici kilidi yönetim arayüzünde kullanıcının sayfasından (**Kilidi aç**) ya da `admin unlock <kullanıcı>` ile erkenden açar. Kilitlenen tek yönetici sizseniz komut yine işe yarar.
+**Compose ağına değil, proxy'nin kendi adresine güvenin.** Ağdaki her konteyner bu başlıkları gönderebilir, ağın geçidi (gateway) de: örnekte bu, yönetim arayüzü, SampleApp ve geçitten gelen bağlantılar (ör. sunucunun kendisinden) demek. Örnekte proxy'nin adresi sabit değil; ona bir adres verin: `compose.production-example.yaml` içinde ağa bir subnet, `proxy`'ye de bir adres (dosyanın sonunda `networks: default: ipam: config: - subnet: 10.89.10.0/24`, proxy'nin `networks: default:` altında `ipv4_address: 10.89.10.10`), ardından `authservice` için `ForwardedHeaders__KnownProxies__0: 10.89.10.10`. **(Örnek kurulumda denenmedi.)**
+
+**Hesap kilidi** için ayar gerekmez: 5 hatalı deneme tek bir hesabı 15 dakika kilitler. Yönetici kilidi yönetim arayüzünde kullanıcının sayfasından (**Kilidi aç**) ya da `admin unlock <kullanıcı>` ile erkenden açar; kilitlenen tek yönetici sizseniz komut yine işe yarar.
 
 Yönetim arayüzünün ayarları:
 
@@ -247,7 +252,7 @@ Yönetim arayüzünün ayarları:
 | `KALE_TIME_ZONE` | `Europe/Istanbul` gibi bir IANA adı; boşsa UTC. Bilinmeyen bir ad açılışta durdurur |
 | `NODE_EXTRA_CA_CERTS` | Yalnızca kendi CA'nızla: CA'nın sertifikası, Node.js AuthService'e güvensin diye |
 
-`KALE_ALLOW_INSECURE_HTTP_DEV_ONLY` ayarlanmaz (Development/Testing dışında reddedilir). Test token sayfası ve grant'i Production'da yoktur.
+`KALE_ALLOW_INSECURE_HTTP_DEV_ONLY` ayarlanmaz (Development/Testing dışında reddedilir). Test belirteci sayfası ve onun grant türü Production'da yoktur.
 
 ## 10. Reverse proxy
 
@@ -308,7 +313,7 @@ podman secret inspect --showsecret --format '{{.SecretData}}' kale_prod_admin_pa
 kc up -d --no-deps admin-ui
 ```
 
-(443 portunda adreslerdeki `:${PUBLIC_HTTPS_PORT}` kısmını çıkarabilir ya da bırakabilirsiniz; tarayıcı için ikisi aynı. Ama kayıtlı adres `KALE_ADMIN_UI_URL` ile birebir aynı olmalı.)
+(443 portunda adreslerde `:443` olur. Sorun değil: AuthService de yönetim arayüzü de karşılaştırmadan önce varsayılan portu atar; `https://kale-admin.example.com:443/signin-oidc` ile `https://kale-admin.example.com/signin-oidc` aynı kayıtlı adrestir.)
 
 `podman exec … dotnet AuthService.dll` kullanın, asla `dotnet run` değil: `dotnet run` standart çıktıya kendi ilk satırını ekler ve o satır sırrın içine girer. `bootstrap` başarısız olursa nedeni ekranda görünür ve secret oluşmaz (Podman boş veriyi kabul etmez). İkinci kez çalışmaz; sır kaybolduysa 20. bölüme bakın.
 
@@ -333,7 +338,11 @@ Denemedeki sonuç (örnek CA yüzünden `--cacert certs/ca.crt` ile):
 
 Üç adres de genel adres olmalı. Sonra bir tarayıcıdan yönetim arayüzüne giriş yapın.
 
-Baştan sona bir kontrol için örnek, **SampleApp**'i de çalıştırıyor: sizin uygulamalarınızın yapacağı gibi `Kale.Auth.Client` kullanan küçük bir API (https, TLS üzerinden gRPC, geliştirme anahtarı yok). `./scripts/smoke-test.sh deploy/.env` bir kullanıcıyı giriş yaptırır, role göre izin/ret'i kontrol eder, rolü değiştirir ve değişikliğin proxy üzerinden olay akışıyla geldiğini doğrular. Gerçek sunucuda bu kontrolü bir kez yapıp sonra `sampleapp` servisini ve `sample` uygulamasını kaldırın (yönetim arayüzü → Uygulamalar → pasifleştir) ya da SampleApp'i hiç koymayıp gerçek bir uygulamayla kontrol edin.
+Baştan sona bir kontrol için örnek, **SampleApp**'i de çalıştırıyor: sizin uygulamalarınızın yapacağı gibi `Kale.Auth.Client` kullanan küçük bir API (https, TLS üzerinden gRPC, geliştirme anahtarı yok). `./scripts/smoke-test.sh deploy/.env` bir kullanıcıyı giriş yaptırır, role göre izin verilip verilmediğini kontrol eder, rolü değiştirir ve değişikliğin proxy üzerinden olay akışıyla geldiğini doğrular. Gerçek sunucuda ya SampleApp'i hiç koymayıp gerçek bir uygulamayla kontrol edin ya da bu kontrolü bir kez yapıp sonra kaldırın:
+
+1. Compose dosyasından `sampleapp` servisini, konteynerini de: `podman rm -f kale-prod-sampleapp`.
+2. Sırrını: `podman secret rm kale_prod_sample_client_secret`.
+3. `sample` uygulamasını: yönetim arayüzü → Uygulamalar → sample → **Devre dışı bırak** (bu yalnızca durdurur), ardından **Uygulamayı sil** ya da `podman exec kale-prod-authservice dotnet AuthService.dll admin delete-application sample` (yalnızca devre dışı bırakılmış bir uygulamayı siler).
 
 ## 14. Uygulamaları kaydetmek ve ekiplerine verilecekler
 
@@ -344,7 +353,7 @@ podman exec kale-prod-authservice dotnet AuthService.dll admin create-applicatio
   orders "Orders" https://orders.example.com/signin-oidc https://orders.example.com/signout-callback-oidc
 ```
 
-İstemci sırrını bir kez yazar. İki adres verilmezse uygulamanın yalnızca bir API'si olur (kullanıcıları ona doğrudan giriş yapamaz). Dönüş adresleri `https` olmalı (düz `http` yalnızca `localhost` için).
+İstemci sırrını bir kez yazar. İki adres verilmezse uygulamanın yalnızca bir API'si olur (kullanıcıları ona doğrudan giriş yapamaz). Dönüş adresleri `https` olmalı: AuthService, geliştirme ortamı dışında düz `http`'yi `localhost` için bile reddeder.
 
 Uygulamanın ekibine verilecekler:
 
@@ -358,7 +367,7 @@ Uygulamanın ekibine verilecekler:
 
 Sunucuları `auth.example.com:443` adresine HTTP/2 ile ulaşabilmeli (gRPC de aynı adrese gider; `Kale:GrpcAddress` boş kalır). Sırrını kaybeden ekip yenisini alır: Uygulamalar → uygulama → Yeni sır, ya da `admin rotate-secret orders`.
 
-**İstemci sırrını kesinti olmadan değiştirmek.** Yeni sır eskisini durdurmaz: eski sır `Applications:OldSecretValidFor` süresince (AuthService ayarı, varsayılan 7 gün) çalışmaya devam eder. Böylece uygulamanın çalışan kopyaları yeniden kurulana kadar token almaya devam eder. Kale yalnızca bir eski sır tutar: bu süre içinde ikinci kez yeni sır alınırsa daha eski olan hemen durur. Bir kopya eski sırla her kimlik doğruladığında AuthService uygulamanın adıyla bir uyarı yazar; böylece eski sırrı hâlâ kimin kullandığını görürsünüz.
+**İstemci sırrını kesinti olmadan değiştirmek.** Yeni sır eskisini durdurmaz: eski sır `Applications:OldSecretValidFor` süresince (AuthService ayarı, varsayılan 7 gün) çalışmaya devam eder. Böylece uygulamanın çalışan kopyaları yeniden kurulana kadar belirteç almaya devam eder. Kale yalnızca bir eski sır tutar: bu süre içinde ikinci kez yeni sır alınırsa daha eski olan hemen durur. Bir kopya eski sırla her kimlik doğruladığında AuthService uygulamanın adıyla bir uyarı yazar; böylece eski sırrı hâlâ kimin kullandığını görürsünüz.
 
 1. Yeni sırrı oluşturun: Uygulamalar → uygulama → **Yeni sır**, ya da `podman exec kale-prod-authservice dotnet AuthService.dll admin rotate-secret orders` (standart çıktıya yalnızca sır yazılır, doğrudan `podman secret create --replace` komutuna verilebilir; eski sırrın bitiş zamanı standart hataya yazılır).
 2. Sırrı ekibe güvenli bir kanaldan verin; ekip Podman secret'ını değiştirir ve kopyalarını tek tek yeniden oluşturur (`Kale.Auth.Client` sır dosyasını açılışta okur).
@@ -366,15 +375,15 @@ Sunucuları `auth.example.com:443` adresine HTTP/2 ile ulaşabilmeli (gRPC de ay
 
 Sır sızdıysa eskisini hemen durdurun: **Yeni sır**'dan önce **Mevcut sırrı hemen durdur** kutusunu işaretleyin, ya da `admin rotate-secret orders --retire-old` kullanın. Çalışan kopyalar yeni sırrı alana kadar hata verir.
 
-Sonra insanlara erişim verin: kullanıcılar, roller ve gruplar yönetim arayüzünde. Uygulama, açılırken kendi operasyonlarını kendisi kaydeder.
+Sonra insanlara erişim verin: kullanıcılar, roller ve gruplar yönetim arayüzünde. Uygulama, açılırken kendi işlemlerini kendisi kaydeder.
 
 ## 15. Anahtarlar: yapacak bir şey yok
 
-AuthService token imzalama ve şifreleme anahtarlarını kendisi üretir, yayınlar, değiştirir ve siler; hepsi veritabanında (`server_keys`): 30 günde bir yeni anahtar, kullanılmaya başlamadan bir gün önce yayınlanır, yerine yenisi geçtikten sonra bir gün daha tutulur. Bütün kopyalar aynı anahtarları paylaşır ve her kopya onları saatte bir yeniden okur; yeniden başlatma gerekmez. Uygulamalar genel anahtarları `/.well-known/jwks` adresinden alır.
+AuthService belirteç imzalama ve şifreleme anahtarlarını kendisi üretir, yayınlar, değiştirir ve siler; hepsi veritabanında (`server_keys`): 30 günde bir yeni anahtar, kullanılmaya başlamadan bir gün önce yayınlanır, yerine yenisi geçtikten sonra bir gün daha tutulur. Bütün kopyalar aynı anahtarları paylaşır ve her kopya onları saatte bir yeniden okur; yeniden başlatma gerekmez. Uygulamalar genel anahtarları `/.well-known/jwks` adresinden alır.
 
 Bu anahtarlar ASP.NET Core Data Protection ile şifrelidir. Data Protection'ın kendi anahtar halkası da veritabanındadır (`data_protection_keys`) ve **Data Protection sertifikasıyla** şifrelenir. Data Protection kendi anahtarlarını da kendisi yeniler (90 günde bir).
 
-Yani zincir şöyle: sertifika → `data_protection_keys` → `server_keys` → her token. Halkalardan biri kaybolursa **AuthService açılmaz** ("Unable to retrieve the decryption key", 20. bölüm); uygulamalar da önbellekteki cevapları bitince (5 dakika) istekleri reddetmeye başlar. Yedeklerde üçünün de bulunması bu yüzden. Halka geri gelmeyecek şekilde kaybolduysa yeni anahtarlarla nasıl baştan başlanacağı 16. bölümde.
+Yani zincir şöyle: sertifika → `data_protection_keys` → `server_keys` → her belirteç. Halkalardan biri kaybolursa **AuthService açılmaz** ("Unable to retrieve the decryption key", 20. bölüm); uygulamalar da önbellekteki cevapları bitince (5 dakika) istekleri reddetmeye başlar. Bu yüzden yedeklerde üçü de bulunmalı. Halka geri gelmeyecek şekilde kaybolduysa yeni anahtarlarla nasıl baştan başlanacağı 16. bölümde.
 
 ## 16. Yedek ve geri yükleme
 
@@ -414,7 +423,7 @@ Geri yüklemeyi bu şekilde düzenli olarak deneyin, sonra deneme veritabanını
 podman exec kale-prod-postgres psql -U kale -d kale_auth -c "delete from server_keys" -c "delete from data_protection_keys"
 ```
 
-AuthService açılışta yeni anahtarlar üretir (geri yüklenmiş bir kopyada denendi: açıldı, `Healthy` dedi; iki yeni `server_keys` satırı ve bir `data_protection_keys` satırı oluştu). Geri kalan her şey (kullanıcılar, roller, uygulamalar ve sırları) yerinde kalır. Önceden verilmiş bütün token'lar ve refresh token'lar geçersiz olur, yani herkes yeniden giriş yapar; uygulamalar yeni genel anahtarları kendileri alır.
+AuthService açılışta yeni anahtarlar üretir (geri yüklenmiş bir kopyada denendi: açıldı, `Healthy` dedi; iki yeni `server_keys` satırı ve bir `data_protection_keys` satırı oluştu). Geri kalan her şey (kullanıcılar, roller, uygulamalar ve sırları) yerinde kalır. Önceden verilmiş bütün belirteçler ve yenileme belirteçleri geçersiz olur, yani herkes yeniden giriş yapar; uygulamalar yeni genel anahtarları kendileri alır.
 
 ## 17. Sürüm yükseltme ve sertifika yenileme
 
@@ -437,7 +446,7 @@ kc run --rm migrate
 kc up -d --force-recreate --no-deps authservice
 ```
 
-Durdurmadan yeni sürüm sağlıklı açılana kadar (genellikle bir dakikadan kısa) kimse giriş yapamaz; uygulamalar bu sırada yukarıda anlatıldığı gibi önbellekteki cevaplarını kullanır. Bunu gerektiren sürümler:
+AuthService'i durdurduğunuz andan yeni sürüm sağlıklı açılana kadar (genellikle bir dakikadan kısa) kimse giriş yapamaz; uygulamalar bu sırada yukarıda anlatıldığı gibi önbellekteki cevaplarını kullanır. Bunu gerektiren sürümler:
 
 | Şu migration'ı içeren sürümden itibaren | Neden |
 |---|---|
@@ -468,9 +477,9 @@ systemctl --user enable --now podman-restart.service   # yeniden başlatma polit
 
 Daha büyük bir kurulumda, compose yerine Linux'a özgü seçenek Podman'ın Quadlet'idir (konteynerler için systemd birimleri).
 
-## 19. Sağlık kontrolü ve loglar
+## 19. Sağlık denetimi ve loglar
 
-**Sağlık:** her konteynerin bir healthcheck'i var (`podman ps` `healthy` gösterir). AuthService'in `GET /health` ucu yalnızca sürecin çalıştığını söyler: uygulama anahtarlarını veritabanından yüklemeden açılışı bitirmediği için `healthy`, veritabanının açılışta erişilebilir olduğunu gösterir, hâlâ erişilebilir olduğunu değil. Dışarıdan izlemek için discovery belgesini (13. bölüm) kontrol edin.
+**Sağlık:** her konteynerin bir sağlık denetimi var (`podman ps` `healthy` gösterir). AuthService'in `GET /health` ucu yalnızca sürecin çalıştığını söyler: uygulama anahtarlarını veritabanından yüklemeden açılışı bitirmediği için `healthy`, veritabanının açılışta erişilebilir olduğunu gösterir, hâlâ erişilebilir olduğunu değil. Dışarıdan izlemek için discovery belgesini (13. bölüm) kontrol edin.
 
 **Loglar:** `podman logs kale-prod-authservice` (ve `kale-prod-admin-ui`, `kale-prod-proxy`). Metrikler gelene kadar şunlara dikkat edin:
 
@@ -480,23 +489,23 @@ Daha büyük bir kurulumda, compose yerine Linux'a özgü seçenek Podman'ın Qu
 
 İyi işaretler: AuthService "Listening for invalidation events." yazar; her uygulama "Receiving invalidation events from AuthService." ve "Operations registered with AuthService" yazar.
 
-Bir uygulamanın kendi logu, Data Protection anahtarlarının konteynerde ve şifresiz saklandığı uyarısını verebilir (denemede SampleApp verdi). Bu uygulamanın kendi Data Protection'ı ile ilgili, Kale'ninkiyle değil; bir API için zararsız, web arayüzü için entegrasyon kılavuzunun 14. bölümüne bakın.
+Bir uygulamanın kendi logu, Data Protection anahtarlarının konteynerde ve şifresiz saklandığı uyarısını verebilir (denemede SampleApp verdi). Bu uygulamanın kendi Data Protection'ı ile ilgili, Kale'ninkiyle değil; bir API için zararsız, web arayüzü için entegrasyon kılavuzunun 15. bölümüne bakın.
 
 ## 20. Sorun giderme
 
 | Belirti | Neden ve çözüm |
 |---|---|
-| AuthService açılışta duruyor: "Set Auth:Issuer…", "Set DataProtection:CertificatePath…", "… is only allowed in Development and Testing" | Eksik bir üretim ayarı ya da bir geliştirme anahtarı (9. bölüm). Mesaj hangisi olduğunu söyler. |
+| AuthService açılışta duruyor: "Set Auth:Issuer…", "Set DataProtection:CertificatePath…", "… is only allowed in Development and Testing" | Eksik bir canlı ortam ayarı ya da bir geliştirme anahtarı (9. bölüm). Mesaj hangisi olduğunu söyler. |
 | "Kestrel is set to serve HTTP/2 without TLS" | Bir `http://` ucunda `Protocols=Http2` var. Yalnızca 9. bölümdeki https ucunu kullanın. |
 | "Hosting failed to start … Unable to retrieve the decryption key" | Data Protection sertifikası veritabanıyla eşleşmiyor (başka bir sertifika, ya da anahtar halkası olmadan geri yüklenmiş bir veritabanı). Veritabanı hangi sertifikayla kurulduysa onu kullanın; kaybolduysa yeni anahtarlarla baştan başlamak için 16. bölüme bakın. |
-| Konteyner `unhealthy` kalıyor, logu temiz; kontrol "certificate verify failed" diyor | Healthcheck sertifikayı `127.0.0.1`'e göre doğruluyor. AuthService'in healthcheck'inde `--no-check-certificate` kalsın (örnekteki gibi). |
+| Konteyner `unhealthy` kalıyor, logu temiz; kontrol "certificate verify failed" diyor | Sağlık denetimi sertifikayı `127.0.0.1`'e göre doğruluyor. AuthService'in sağlık denetiminde `--no-check-certificate` kalsın (örnekteki gibi). |
 | Proxy üzerinden bütün OpenID Connect adresleri `400 Bad Request` dönüyor | Proxy düz HTTP gönderiyor. `https://…:8443` adresine yeniden şifreleyerek gönderin (10. bölüm). |
 | Discovery'de `https://authservice:8443/...` görünüyor | Proxy genel `Host` başlığını iletmiyor (10. bölüm). |
 | Bir uygulama bağlanamıyor: "The SSL connection could not be established", "The remote certificate is invalid because of errors in the certificate chain: PartialChain" (`OperationRegistrationService` ve `InvalidationListener` uyarıları) | Uygulama sizin CA'nıza güvenmiyor (14. bölüm). Denemede SampleApp `SSL_CERT_FILE` olmadan başlatılınca görüldü. |
 | Uygulamalar birkaç dakikada bir "The invalidation stream ended; reconnecting" yazıyor | Aradaki bir şey (proxy, yük dengeleyici, güvenlik duvarının boşta kalma süresi) uzun HTTP/2 akışlarını kesiyor. O yol için zaman aşımını kaldırın. |
 | Olaylar uygulamalara hiç ulaşmıyor | AuthService "Listening for invalidation events." yazmalı; dinlemenin başarısız olduğunu yazıyorsa veritabanı bağlantısına bakın (transaction havuzlaması `LISTEN`'i bozar, 8. bölüm). |
 | `bootstrap` `auth`'un zaten olduğunu söylüyor ama yönetim arayüzünün sırrı kayıp | `auth`'a yeni bir sır verin: `podman exec kale-prod-authservice dotnet AuthService.dll admin rotate-secret auth \| podman secret create --replace kale_prod_admin_ui_client_secret -`, sonra `kc up -d --force-recreate --no-deps admin-ui`. |
-| Hiçbir yönetici giriş yapamıyor | Devir teslim belgesinin İngilizce metni, 9.3 (`admin create-user` ve `admin assign-role` ile yeni bir yönetici). Hesap kilidi 15 dakikada kendiliğinden açılır; `admin unlock <kullanıcı>` hemen açar (parola değişmez), `admin set-password` da açar. Telefon kaybolduysa (iki adımlı giriş): `admin reset-two-factor <kullanıcı>`. |
+| Hiçbir yönetici giriş yapamıyor | [Devir teslim belgesi §9.3 (İngilizce)](../handover/handover.en.md#93-recovery-when-no-administrator-can-sign-in): `admin create-user` ve `admin assign-role` ile yeni bir yönetici. Hesap kilidi 15 dakikada kendiliğinden açılır; `admin unlock <kullanıcı>` hemen açar (parola değişmez), `admin set-password` da açar. Telefon kaybolduysa (iki adımlı giriş): `admin reset-two-factor <kullanıcı>`. |
 | `podman compose` 443 portunu yayınlayamıyor: "permission denied" | Rootless Podman ve düşük portlar (3. bölüm). |
 | Yönetim arayüzü açılışta duruyor: "KALE_ADMIN_UI_URL must be an https address", "KALE_TIME_ZONE … is not a known time zone" | Ayarları (9. bölüm). |
 
@@ -512,4 +521,8 @@ Kale Windows'ta Podman machine ile (Podman'ın WSL 2 üzerindeki Linux sanal mak
 - **CA'nıza güvenmek** (Edge ve Chrome Windows'un deposunu kullanır), PowerShell'de: `Import-Certificate -FilePath deploy\certs\ca.crt -CertStoreLocation Cert:\CurrentUser\Root`. Firefox'un kendi deposu var.
 - `*.localhost` adları Edge'de, Chrome'da ve `curl.exe`'de bu makineye çözülür; 2. bölümdeki örnek olduğu gibi çalışır.
 - **443 portu:** makinenin içinde yayınlanamıyorsa ya yüksek bir port kullanın (örnekteki 9443 gibi) ya da sanal makinede düşük portlara izin verin: `podman machine ssh "echo net.ipv4.ip_unprivileged_port_start=443 | sudo tee /etc/sysctl.d/90-kale-ports.conf && sudo sysctl --system"`.
-- **TLS trafiğini inceleyen bir kurum proxy'si** imaj çekmeyi ve derlemeyi sertifika hatalarıyla bozar: Podman makinesinin o proxy'nin kök sertifikasına güvenmesi gerekir (bkz. PR #68).
+- **TLS trafiğini inceleyen bir kurum proxy'si** imaj çekmeyi ve derlemeyi sertifika hatalarıyla bozar: her HTTPS bağlantısı proxy'nin kök sertifikasıyla yeniden imzalanır, Podman makinesi ve derleme adımları da bu sertifikaya güvenmez. Sertifikaya (PEM dosyası, ör. `proxy-ca.crt`) iki yerde güvenilmesi gerekir **(canlı ortam örneğiyle denenmedi)**:
+  - **Podman makinesi**, imaj çekmek için: `podman machine ssh "sudo tee /etc/pki/ca-trust/source/anchors/proxy-ca.crt >/dev/null && sudo update-ca-trust" < proxy-ca.crt`.
+  - **İmaj derlemeleri**, `dotnet restore`, `apk` ve `npm ci` için: makinenin CA paketini derleme adımlarına salt okunur bağlayın (`podman build --volume /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/ssl/certs/ca-certificates.crt:ro ...`; npm için de ona işaret eden `cafile=` satırlı bir `.npmrc`). İmajlar proxy olmadan derlenenlerle aynı olur.
+  
+  Şimdiye kadar bulunan diğer Windows sorunları devir teslim belgesinin [ilk gün](../handover/handover.en.md#2-your-first-day) bölümünde (İngilizce).

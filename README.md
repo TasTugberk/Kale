@@ -28,7 +28,7 @@ Kale is a central sign-in and authorization service for a set of applications. I
 
 ## Quick start (local)
 
-You need the .NET SDK (version in `global.json`), Podman with `podman compose`, Node 22 (for the admin UI) and `jq`.
+You need the .NET SDK (version in `global.json`), Podman with `podman compose`, and `jq`. Node 22 is needed only to work on or test the admin UI: `dev-stack.sh` builds it in a container.
 
 ```bash
 podman machine start          # once after each reboot
