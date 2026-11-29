@@ -28,27 +28,27 @@ Sizin uygulamanızda yalnızca bir API ya da farklı bir arayüz olabilir; ihtiy
 11. [Adım 7: Web arayüzünüzden kullanıcıları giriş yaptırın](#11-adım-7-web-arayüzünüzden-kullanıcıları-giriş-yaptırın)
 12. [Diğer arayüzler ve diller (düz HTTP)](#12-diğer-arayüzler-ve-diller-düz-http)
 13. [Masaüstü (WPF) uygulamaları](#13-masaüstü-wpf-uygulamaları)
-14. [Kale nasıl davranır (ne beklemeli)](#14-kale-nasıl-davranır-ne-beklemeli)
+14. [Kale nasıl davranır (neler olur)](#14-kale-nasıl-davranır-neler-olur)
 15. [Canlı ortama geçiş](#15-canlı-ortama-geçiş)
 16. [Sorun giderme](#16-sorun-giderme)
-17. [Başvuru](#17-başvuru)
+17. [Ayarlar ve uç noktalar](#17-ayarlar-ve-uç-noktalar)
 
 ---
 
 ## 1. Kale uygulamanız için ne yapar
 
-Kale merkezi bir giriş ve yetki servisidir. Her uygulama kendi kullanıcılarını, parolalarını ve yetki kurallarını tutmak yerine hepsi Kale'ye sorar.
+Kale merkezi bir giriş ve yetki servisidir. Uygulamalar kendi kullanıcılarını, parolalarını ve yetki kurallarını ayrı ayrı tutmaz; hepsi Kale'ye sorar.
 
 - **Kale'nin işi:** kullanıcı hesapları ve parolalar, giriş sayfası (Türkçe ve İngilizce), roller, gruplar, kimin hangi uygulamayı kullanabileceği ve oturumlar (sonlandırmak dahil).
 - **Uygulamanızın işi:** içinde *neler* yapılabileceğini söylemek (**işlemler**, ör. "siparişleri oku", "siparişi onayla") ve her uç noktayı gereken işlemle işaretlemek.
 
-Hangi kişinin hangi işlemleri alacağına, bir yönetici Kale'nin yönetim arayüzünde roller aracılığıyla karar verir. Yetkiler değiştiğinde kodunuz değişmez; değişiklik o sırada giriş yapmış kullanıcılar için bile hemen geçerli olur.
+Kimin hangi işlemleri yapabileceğine bir yönetici, Kale'nin yönetim arayüzünde rollerle karar verir. Yetkiler değiştiğinde kodunuz değişmez; değişiklik o sırada giriş yapmış kullanıcılar için bile hemen geçerli olur.
 
 ## 2. Karşılaşacağınız kavramlar
 
 | Kavram | Anlamı | Orders örneğinde |
 |---|---|---|
-| **Uygulama** (application) | Uygulamanızın Kale'deki kaydı. Bir **anahtarı** (kısa, kalıcı adı), bir **istemci sırrı** (client secret; Kale'ye karşı parolası) ve Kale'nin kullanıcıları geri gönderebileceği adresleri vardır. | anahtar `orders` |
+| **Uygulama** (application) | Uygulamanızın Kale'deki kaydı. Bir **anahtarı** (kısa, kalıcı adı), bir **istemci sırrı** (client secret; uygulamanın Kale'ye kendini tanıttığı parola) ve Kale'nin kullanıcıları geri gönderebileceği adresleri vardır. | anahtar `orders` |
 | **İşlem** (operation) | Kullanıcının uygulamanızda yapabileceği tek bir şey. Kodda siz tanımlarsınız; Kale `{anahtar}.{Ad}` olarak saklar. | `orders.OrderRead`, `orders.OrderCreate` |
 | **Rol** | Bir uygulamadaki işlemlerin adlandırılmış kümesi; yönetici oluşturur. | `Clerk` = `orders.OrderCreate` |
 | **Grup** | Aynı rolleri alan kullanıcılar kümesi (ekipler için pratik). | `Depo ekibi` |
@@ -80,7 +80,7 @@ Hangi kişinin hangi işlemleri alacağına, bir yönetici Kale'nin yönetim ara
 ```
 
 - Orders.Api her belirtecin imzasını kendisi doğrular. Oturumun hâlâ etkin olup olmadığını ve rolünün hangi işlemlere sahip olduğunu Kale'ye (gRPC ile) sorar. Yanıtlar kısa bir süre önbellekte tutulur.
-- Bir yönetici bir oturumu sonlandırdığında ya da bir rolü değiştirdiğinde Kale bunu API'nize hemen bildirir (`Kale.Auth.Client`'ın açık tuttuğu bir gRPC akışıyla, sorularıyla aynı bağlantı üzerinden). API'niz önbellekteki yanıtı yaklaşık bir saniye içinde unutur. Bu akış kesildiğinde önbellekteki yanıtların süresi kendiliğinden dolar: bir oturum için en fazla 20 saniye, bir rolün işlemleri için 5 dakika.
+- Bir yönetici bir oturumu sonlandırdığında ya da bir rolü değiştirdiğinde Kale bunu API'nize hemen bildirir (`Kale.Auth.Client`'ın açık tuttuğu bir gRPC akışıyla, sorularıyla aynı bağlantı üzerinden). API'niz önbellekteki yanıtı yaklaşık bir saniye içinde unutur. Bu akış kesildiğinde önbellekteki yanıtların süresi kendiliğinden dolar: bir oturum için en fazla 20 saniye, bir rolün işlemleri için 5 dakika. (Akış açıkken bir oturumun yanıtı 2 dakika tutulur: "oturum sonlandırıldı" olayı onu zaten hemen siler.)
 
 ## 4. Başlamadan önce
 
@@ -96,27 +96,24 @@ Gerekenler:
 
 Uygulamanız için bir **anahtar**, bir **ad** ve Kale'nin kullanıcıları geri gönderebileceği adresler gerekir.
 
-- **Anahtar:** 2 ile 63 karakter arası: küçük harf, rakam ve `-`; harfle başlar (ör. `orders`). Kalıcıdır: hem istemci kimliği (client id) hem belirtecin hedef kitlesi (audience) hem de işlemlerinizin önekidir.
+- **Anahtar:** 2 ile 63 karakter arası: küçük harf, rakam ve `-`; harfle başlar (ör. `orders`). Kalıcıdır: hem istemci kimliği (client id) hem belirtecin alıcısı (audience) hem de işlemlerinizin önekidir.
 - **Giriş dönüş adresi:** web arayüzünüzün girişten sonra kullanıcıyı karşıladığı adres. ASP.NET Core'un OpenID Connect işleyicisiyle (adım 7) bu `https://<siteniz>/signin-oidc` olur.
 - **Çıkış dönüş adresi:** `https://<siteniz>/signout-callback-oidc`.
 - Adresler `https://` olmalıdır. Düz `http://` yalnızca `localhost` için ve yalnızca yerel geliştirme için çalışan bir Kale'de kabul edilir; ortak bir Kale yalnızca `https://` kabul eder.
 
-**Yönetim arayüzünde:** **Uygulamalar** sayfasını açın, **Yeni uygulama**'ya basın, formu doldurup **Oluştur**'a basın. Pencere **istemci sırrını bir kez** gösterir: hemen kopyalayıp güvenle saklayın. Kale sırrın yalnızca özetini (hash) tutar, yeniden gösteremez. Kaybolursa uygulamayı açıp **Yeni sır** düğmesini kullanın. Eski sır bir süre daha (varsayılan 7 gün) çalışır; böylece uygulamanızın çalışan kopyaları yeni sırrı alana kadar hata vermez (15. bölüm).
+**Ortak bir Kale'de** (test, canlı ortam) Kale ekibine başvurun ya da uygulamayı yönetim arayüzünden kaydedin: **Uygulamalar** sayfasını açın, **Yeni uygulama**'ya basın, formu doldurup **Oluştur**'a basın. Pencere **istemci sırrını bir kez** gösterir: hemen kopyalayıp güvenle saklayın. Kale sırrın yalnızca özetini (hash) tutar, yeniden gösteremez. Kaybolursa uygulamayı açıp **Yeni sır** düğmesini kullanın. Eski sır bir süre daha (varsayılan 7 gün) çalışır; böylece uygulamanızın çalışan kopyaları yeni sırrı alana kadar hata vermez (15. bölüm).
 
-**Yerelde tek adımda, projeleriniz oluştuktan sonra:** `./scripts/register-app.sh orders --web http://localhost:5199 <Orders.Api klasörü> <Orders.Web klasörü>` uygulamayı kaydeder ve her ayarı (sır dahil) listelenen bütün projelerin user secrets'ına yazar. Bu adımın kalanını ve 4. ile 7. adımlardaki `dotnet user-secrets` komutlarını atlayabilirsiniz. Uygulamanın bütün projelerini bu tek komutta listeleyin: komutu sonra yeniden çalıştırmak `--new-secret` gerektirir ve bu, listelediğiniz her yere yeni bir sır yazar (yönetim arayüzündeki Yeni sır gibi, eski sır bir süre daha çalışır). Bkz. [hızlı başlangıç](quickstart.tr.md).
-
-`register-app.sh` için makinenizde Kale deposunun bir kopyası (ayrıca Podman ve `jq`) gerekir. Yoksa uygulamayı yönetim arayüzünden kaydedin (yukarıda) ve ayarları `dotnet user-secrets` ile kendiniz girin (4. ve 7. adımlar).
-
-**Ya da yerelde bir komutla:**
+**Yerel Kale'de** önce projelerinizi oluşturun (şimdilik `dotnet new web -n Orders.Api` ve `dotnet new web -n Orders.Web` yeterli; 2. ve 7. adımlar onları doldurur), sonra Kale deposunda hepsini tek seferde kaydedin:
 
 ```bash
-podman exec -i kale-authservice dotnet AuthService.dll admin create-application \
-  orders "Orders" http://localhost:5199/signin-oidc http://localhost:5199/signout-callback-oidc
+./scripts/register-app.sh orders --web http://localhost:5199 <Orders.Api klasörü> <Orders.Web klasörü>
 ```
 
-Komut yalnızca istemci sırrını yazdırır; doğrudan bir sır deposuna aktarabilirsiniz (adım 4).
+Komut uygulamayı kaydeder ve her ayarı (sır dahil) listelenen her projenin .NET kullanıcı sırlarına (user secrets) yazar; böylece 4. ve 7. adımlardaki `dotnet user-secrets` komutlarını atlayabilirsiniz. Uygulamanın bütün projelerini bu tek komutta listeleyin: komutu sonra yeniden çalıştırmak `--new-secret` gerektirir ve bu, listelediğiniz projelere yeni bir sır yazar (yönetim arayüzündeki Yeni sır gibi, eski sır bir süre daha çalışır). Betik için Kale deposunun bir kopyası (ayrıca Podman ve `jq`) gerekir; yoksa uygulamayı yönetim arayüzünden kaydedin (yukarıda) ve ayarları `dotnet user-secrets` ile girin (4. ve 7. adımlar). Ayrıca bkz. [hızlı başlangıç](quickstart.tr.md).
 
-> İstemci sırrı bir paroladır. Asla depoya göndermeyin (commit). `appsettings.json` dosyasına, compose dosyasındaki bir ortam değişkenine ya da bir loga koymayın. Yerelde .NET user secrets kullanın, konteynerlerde dosya olarak bağlanan bir Podman secret kullanın (adım 4).
+> Betik olmadan aynı kayıt: `podman exec -i kale-authservice dotnet AuthService.dll admin create-application orders "Orders" http://localhost:5199/signin-oidc http://localhost:5199/signout-callback-oidc`. Komut yalnızca istemci sırrını yazdırır; doğrudan bir sır deposuna aktarabilirsiniz (adım 4).
+
+> İstemci sırrı bir paroladır. Asla depoya göndermeyin (commit). `appsettings.json` dosyasına, compose dosyasındaki bir ortam değişkenine ya da bir loga koymayın. Yerelde .NET kullanıcı sırlarını (user secrets) kullanın, konteynerlerde dosya olarak bağlanan bir Podman secret kullanın (adım 4).
 
 ## 6. Adım 2: Kale.Auth.Client paketini ekleyin
 
@@ -175,11 +172,11 @@ public enum OrderOperations
 }
 ```
 
-- **`[Implies(...)]`:** bu işleme sahip olan, listelenenlere de sahip olur. Böylece uç noktalar yalnızca gereken en alt işlemi belirtir. Kapsamalar zincir oluşturabilir ama döngü oluşturamaz.
+- **`[Implies(...)]`:** bu işleme sahip olan, listelenenlere de sahip olur. Böylece uç noktalar yalnızca gereken en alt işlemi belirtir. `[Implies]` zincirlenebilir (A B'yi, B de C'yi kapsayabilir) ama döngü kuramaz.
 - **Adlar:** İngilizce harfler (A–Z, a–z), rakam ve `_`; harfle ya da `_` ile başlar; en fazla 100 karakter. `orders.` önekini kendiniz eklemeyin. Türkçe harfler (ç, ğ, ı, ö, ş, ü) derlenir ama Kale bütün listeyi reddeder: uygulamanız hiç işlem kaydedilmeden çalışır ve logunda `AuthService rejected this application's operations: …` yazar.
 - **Listeyi değiştirmek:** uygulamanız listeyi açılırken ve çalıştığı sürece 5 dakikada bir Kale'ye gönderir. Yeni üyeler hemen eklenir. Kaldırdığınız bir üye, uygulamanın çalışan hiçbir kopyası onu 30 dakika boyunca göndermeyince **geçersiz** (obsolete) olur (Kale'deki `Operations:ObsoleteAfter` ayarı): artık rollere verilemez ve onun için yapılan kontroller başarısız olur. Bu bekleme, sürüm geçişleri içindir: eski ve yeni sürüm bir süre birlikte çalışırken (ya da eski sürüme dönüldüğünde) iki sürümün işlemleri de çalışmaya devam eder. `[Implies]` için, işlemi en son gönderen sürüm geçerlidir. Bir değişiklik bir rolün sahip olduğu işlemleri etkilerse uygulamanızdaki rol önbellekleri yenilenir.
 - **Üyeleri yeniden adlandırmayın.** Ad değişikliği yeni bir işlemdir; eskisi geçersiz olur (onu bilen son kopya durduktan 30 dakika sonra) ve bütün roller onu kaybeder. Yeni adı ekleyin, yöneticiden rollere vermesini isteyin, sonra eskisini kaldırın.
-- **Geri gelen bir üye eski yetkilerine yeniden kavuşabilir.** Bir işlem geçersiz olduğunda Kale onun hangi rollere verildiğini silmez. Üye sonradan (aylar sonra bile) yeniden tanımlanırsa, ona hâlâ sahip olan her rol, kimse yeniden vermeden ona yine sahip olur. Bu arada işlemleri değiştirilen bir rol ise ona artık sahip değildir: yönetim arayüzü, bir rolde yapılan her değişiklikte geçersiz işlemleri çıkarır. Bir üyeyi geri getirdikten sonra rolleri kontrol edin.
+- **Geri eklenen bir üye eski yetkilerine yeniden sahip olabilir.** Bir işlem geçersiz olduğunda Kale onun hangi rollere verildiğini silmez. Üye sonradan (aylar sonra bile) yeniden tanımlanırsa, ona hâlâ sahip olan her rol, kimse yeniden vermeden ona yine sahip olur. Bu arada işlemleri değiştirilen bir rol ise ona artık sahip değildir: yönetim arayüzü, bir rolde yapılan her değişiklikte geçersiz işlemleri çıkarır. Bir üyeyi geri getirdikten sonra rolleri kontrol edin.
 
 ## 8. Adım 4: API'nizi koruyun
 
@@ -249,7 +246,7 @@ record NewOrder(string Item);
 - **Birden çok işlem içeren tek öznitelik VEYA demektir:** `[Authorize(OrderOperations.OrderCreate, OrderOperations.OrderApprove)]` ikisinden birine sahip kullanıcıları içeri alır.
 - **Birden çok öznitelik VE demektir:** hepsi sağlanmalıdır.
 - **Öznitelik yoksa uç nokta herkese açıktır:** belirteç olmadan bile herkes çağırabilir.
-- **ASP.NET Core'un sade `[Authorize]` özniteliği (ya da `RequireAuthorization()`) giriş yapmış her kullanıcı demektir:** belirteç geçerli olmalı ve Kale oturumu hâlâ açık olmalıdır; rolde hangi işlemlerin olduğuna bakılmaz. `[Authorize(...)]` gibi yanıt verir: oturum sona ermişse (belirtecin süresi dolmamış olsa bile) **401**, Kale'ye ulaşılamıyorsa **503**. `AddKaleAuth` bunu ASP.NET Core'un varsayılan politikasını değiştirerek yapar; yalnızca giriş yapmış kullanıcı isteyen (`RequireAuthenticatedUser()` dışında bir şey içermeyen) bir yedek politikayı (`options.FallbackPolicy`, hiç özniteliği olmayan uç noktalar için) da aynı şekilde değiştirir. Uygulamanızın belirlediği başka bir varsayılan ya da yedek politikaya Kale dokunmaz; o politika da yalnızca kendi söylediğini kontrol eder. Oturum kontrolünü korumak için politikanıza `.RequireKaleSession()` ekleyin: `options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("department").RequireKaleSession().Build();`
+- **ASP.NET Core'un sade `[Authorize]` özniteliği (ya da `RequireAuthorization()`) giriş yapmış her kullanıcı demektir:** belirteç geçerli olmalı ve Kale oturumu hâlâ açık olmalıdır; rolde hangi işlemlerin olduğuna bakılmaz. `[Authorize(...)]` gibi yanıt verir: oturum sona ermişse (belirtecin süresi dolmamış olsa bile) **401**, Kale'ye ulaşılamıyorsa **503**. `AddKaleAuth` oturum kontrolünü ASP.NET Core'un varsayılan politikasına ekler; yedek politikanız (`options.FallbackPolicy`, hiç özniteliği olmayan uç noktalar için) yalnızca `RequireAuthenticatedUser()` ise ona da. Başka bir şey de kontrol eden bir varsayılan ya da yedek politikaya dokunmaz: `.RequireKaleSession()`'ı ona kendiniz ekleyin, ör. `options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("department").RequireKaleSession().Build();`
 - Controller ve action'larda da aynı şekilde çalışır (çalıştırılabilir bir örnek: `samples/SampleApp/MyNotesController.cs`):
 
 ```csharp
@@ -270,19 +267,32 @@ public class OrdersController : ControllerBase
 - **Ad çakışması:** ASP.NET Core'un `Microsoft.AspNetCore.Authorization` içinde kendi `[Authorize]` özniteliği vardır. Bir dosya o namespace'i de içeri alırsa derleyici ikisini ayırt edemez (CS0104 hatası); o `using`'i eklemeyin ya da `[Auth.Client.Authorize(...)]` yazın (sade olanı için de `[Microsoft.AspNetCore.Authorization.Authorize]`).
 - **`[AllowAnonymous]` uç noktayı herkese açar:** Kale'nin kontrolünü de atlar. Yalnızca gerçekten giriş gerektirmeyen uç noktalarda kullanın.
 
-**Çağıran kim:** erişim belirtecinde kullanıcıyla ilgili yalnızca iki claim vardır: `sub` (kullanıcının Kale'deki kimliği) ve `sid` (oturum kimliği). Ad, e-posta, rol ya da işlem içermez. Kullanıcılarla ilgili kendi verilerinizi `sub` ile eşleyerek saklayın. İşlemlere belirteç değil Kale karar verir; bu yüzden bir rol değişikliği hemen geçerli olur. Kullanıcının adı ise girişle gelir: **kimlik belirteci** (ID token) `name` (görünen ad) ve `preferred_username` (kullanıcı adı) taşır; değerler girişteki ya da son yenilemedeki hâlleridir. `Kale.Auth.Web` kullanan bir web arayüzü bunları `GET /auth/me`'den okur (11. bölüm), bir masaüstü uygulaması `KaleDesktopSignIn.User`'dan (`Name`, `UserName`; 13. bölüm), diğer arayüzler doğrudan kimlik belirtecinden (12. bölüm). API'nizin bunlara ihtiyacı varsa onlara kendiniz iletin.
+**Çağıran kim:** erişim belirtecinde kullanıcıyla ilgili yalnızca iki claim vardır: `sub` (kullanıcının Kale'deki kimliği) ve `sid` (oturum kimliği). Ad, e-posta, rol ya da işlem içermez. Kullanıcılarla ilgili kendi verilerinizi `sub` ile eşleyerek saklayın. İşlemlere belirteç değil Kale karar verir; bu yüzden bir rol değişikliği hemen geçerli olur. Kullanıcının adı ise girişle gelir: **kimlik belirteci** (ID token) `name` (görünen ad) ve `preferred_username` (kullanıcı adı) taşır; değerler girişteki ya da son yenilemedeki hâlleridir. `Kale.Auth.Web` kullanan bir web arayüzü bunları `GET /auth/me`'den okur (11. bölüm), bir masaüstü uygulaması `KaleDesktopSignIn.User`'dan (`Name`, `UserName`; 13. bölüm), diğer arayüzler doğrudan kimlik belirtecinden (12. bölüm). API'nizin bunlara ihtiyacı varsa onları API'nize kendiniz iletin.
 
-**Kodun içinde kontrol ve "bu kullanıcı neler yapabilir?":** `AddKaleAuth`, `KaleAccess<İşlemleriniz>` sınıfını da kaydeder. Bir attribute'un ifade edemediği durumlar içindir: bir metodun içinde verilecek bir karar ya da bir ön yüze hangi düğmeleri göstereceğini söylemek. `[Authorize(...)]` ne soruyorsa onu sorar (oturum etkin olmalı; rolün işlemleri, kapsadıklarıyla birlikte) ve aynı önbellekleri kullanır.
+**Kodun içinde kontrol ve "bu kullanıcı neler yapabilir?":** `AddKaleAuth`, `KaleAccess<İşlemleriniz>` sınıfını da kaydeder. Bir özniteliğin ifade edemediği durumlar içindir: bir metodun içinde verilecek bir karar ya da arayüzünüze hangi düğmeleri göstereceğini söylemek. `[Authorize(...)]` ne soruyorsa onu sorar (oturum etkin olmalı; rolün işlemleri, kapsadıklarıyla birlikte) ve aynı önbellekleri kullanır.
 
 ```csharp
+// Yukarıdaki Program.cs'te (dosyanın başında using System.Security.Claims; ile).
 app.MapGet("/me/operations", async (ClaimsPrincipal user, KaleAccess<OrderOperations> access) =>
     (await access.GetOperationsAsync(user)).Select(operation => operation.ToString())).RequireAuthorization();
 
-// Bir metodun içinde: OrderApprove'u olmayan yalnızca küçük siparişleri onaylayabilir.
-if (order.Total > 1000 && !await access.HasAsync(user, OrderOperations.OrderApprove))
+// Bir metodun içinde: siparişleri okuyabilen herkes açık siparişleri görür; onaylanmışları yalnızca onaylayabilenler.
+app.MapGet("/orders/{id:int}", [Authorize(OrderOperations.OrderRead)] async (
+    int id, ClaimsPrincipal user, KaleAccess<OrderOperations> access) =>
 {
-    return Results.Forbid();
-}
+    var order = orders.Find(o => o.Id == id);
+    if (order is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (order.Approved && !await access.HasAsync(user, OrderOperations.OrderApprove))
+    {
+        return Results.Forbid();
+    }
+
+    return Results.Ok(order);
+});
 ```
 
 Etkin bir Kale oturumu olmayan kullanıcı için (`sid` yoksa ya da oturum sona erdiyse) `HasAsync` `false`, `GetOperationsAsync` boş döner. Kale'ye ulaşılamıyorsa ve önbellekte yerini tutacak bir yanıt yoksa ikisi de `AuthServiceUnreachableException` fırlatır: 503 ile yanıt verin (ya da düğmeleri kullanılamaz gösterin), tahmin etmeyin. `samples/SampleApp` içindeki `GET /me`, çağıranın `sub` değerini ve işlemlerini bu şekilde döndürür.
@@ -305,7 +315,7 @@ Etkin bir Kale oturumu olmayan kullanıcı için (`sid` yoksa ya da oturum sona 
 }
 ```
 
-`scripts/register-app.sh` (adım 1) bunların hepsini, sır dahil, projenin user secrets'ına yazar. Elle ayarlamak için istemci sırrı .NET user secrets'a gider (makinenizde, proje klasörünün dışında):
+`scripts/register-app.sh` (adım 1) bunların hepsini, sır dahil, projenin user secrets deposuna yazar. Elle ayarlamak için istemci sırrı user secrets deposuna gider (makinenizde, proje klasörünün dışında):
 
 ```bash
 dotnet user-secrets init
@@ -329,7 +339,7 @@ info: Auth.Client.OperationRegistrationService[...]
 
 Kale henüz erişilebilir değilse uygulama arka planda denemeye devam eder (bekleme süresi giderek uzar, en fazla 30 saniye) ve bu arada istekleri karşılar. Kale'nin imza anahtarlarını yükleyene kadar kullanıcıların belirteçleri doğrulanamaz (**401**); Kale daha sonra yanıt vermez olursa kontroller güvenli tarafta kalarak **503** ile reddedilir. API'yi şimdi çağırırsanız belirteç olmadan **401** alırsınız. Kullanıcılar, bir yönetici onlara erişim verdikten sonra içeri girebilir (sonraki adım).
 
-**Sağlık denetimi (health check):** `AddKaleAuth`, `kale` adlı bir sağlık denetimi ekler (`KaleAuthSetup.HealthCheckName`, etiketi de aynı); `app.MapHealthChecks("/health")` onu da raporlar. Kale işlemlerinizi kabul edince **Healthy**, o zamana kadar **Degraded** (Kale'ye henüz ulaşılamadı; denemeye devam eder), Kale işlemleri reddettiyse **Unhealthy** olur. Reddedildiyse, enum'u düzeltip yeniden dağıtana kadar korunan her istek reddedilir (bir sonraki bölümdeki ad kuralına bakın). Varsayılan `/health`, Degraded için 200, Unhealthy için 503 döner. Yani Kale'den önce başlayan bir konteyner sağlıksız sayılmaz, ama işlemleri reddedilmiş olan sayılır ve dağıtımda görünür. Kale'yi bir liveness kontrolünün dışında tutmak için o kontrolü bir filtreyle tanımlayın, ör. `app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = check => !check.Tags.Contains(KaleAuthSetup.HealthCheckName) })`. Sonradan (5 dakikada bir) kayıt başarısız olursa denetim Healthy kalır: daha önce kaydedilen işlemler yerinde durur.
+**Sağlık denetimi (health check):** `AddKaleAuth`, `kale` adlı bir sağlık denetimi ekler (`KaleAuthSetup.HealthCheckName`, etiketi de aynı); `app.MapHealthChecks("/health")` onu da raporlar. Kale işlemlerinizi kabul edince **Healthy**, o zamana kadar **Degraded** (Kale'ye henüz ulaşılamadı; denemeye devam eder), Kale işlemleri reddettiyse **Unhealthy** olur. Reddedildiyse, enum'u düzeltip yeniden dağıtana kadar korunan her istek reddedilir (3. adımdaki ad kuralına bakın). Varsayılan `/health`, Degraded için 200, Unhealthy için 503 döner. Yani Kale'den önce başlayan bir konteyner sağlıksız sayılmaz, ama işlemleri reddedilmiş olan sayılır ve dağıtımda görünür. Kale'yi bir liveness kontrolünün dışında tutmak için o kontrolü bir filtreyle tanımlayın, ör. `app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = check => !check.Tags.Contains(KaleAuthSetup.HealthCheckName) })`. Sonradan (5 dakikada bir) kayıt başarısız olursa denetim Healthy kalır: daha önce kaydedilen işlemler yerinde durur.
 
 `AddKaleAuth` kendi `IAuthorizationMiddlewareResultHandler`'ını (`KaleAuthorizationResultHandler`) kaydeder; Kale'nin retlerini 401 ve 503'e o çevirir. Uygulamanızın kendi sonuç işleyicisine ihtiyacı varsa onu `KaleAuthorizationResultHandler`'dan türetin ve kendi ele almadığı durumlar için `base.HandleAsync`'i çağırın. Başka bir sonuç işleyici, nedenini söyleyerek uygulamanın açılmasını durdurur (bu retleri yeniden 403'e çevirirdi).
 
@@ -434,9 +444,10 @@ if (me.status === 401) {
 
 - **Giriş:** `openid offline_access` kapsamlarıyla yetkilendirme kodu + PKCE; claim adları Kale'nin yazdığı gibi kalır (`sub`, `sid`). Giriş, bir Kale oturumu gibi **girişten itibaren en fazla 8 saat** sürer; belirteçler ne kadar yenilenirse yenilensin uzamaz. Çerez httpOnly ve SameSite=Lax'tır; Development/Testing dışında Secure'dur.
 - **Taze belirteçler:** erişim belirtecinin bitmesine bir dakika kala bir sonraki istek onu yenileme belirteciyle yeniler ve yeni yenileme belirtecini saklar. Aynı kullanıcının eşzamanlı istekleri tek bir yenilemeyi paylaşır.
-- **Oturum sona erdiğinde** (bir yönetici sonlandırdı, kullanıcı başka bir cihazdan giriş yaptı, erişimi ya da rolü kaldırıldı): Kale yenilemeyi reddeder ve kullanıcının **yalnızca bu uygulamadan** çıkışı yapılır. Bunu çoğu zaman önce API'nizin `[Authorize]` kontrolü (bu projede ya da başka birinde) fark eder: bir `fetch` **401** alır. `/auth/login` girişe güvenmeden önce Kale'ye sorar (belirteç henüz taze olsa bile yeniler). Tarayıcının açtığı bir sonraki sayfa (ör. o 401'den sonra `/auth/login` ya da korunan bir sayfa) Kale'nin girişine gider ve Kale, kullanıcıyı hemen yeniden içeri almak yerine parolasını sorar; aksi hâlde bu yeni giriş, kullanıcının diğer cihazındaki oturumunu sonlandırırdı. Kullanıcının Kale'deki girişi ise sürer: diğer uygulamaları onu parola sormadan içeri almaya devam eder. Burada parola sorulması bir çereze (`kale.<anahtar>.ask-password`) dayanır: diğer cihazdaki oturumu sonlandırmamak için bir kolaylıktır, güvenlik garantisi değildir (çerez silinirse olağan bir giriş yapılır). Kullanıcının kendi çıkışı (`POST /auth/logout`) oturum sona erdikten sonra da Kale'den çıkış yapar (bunun için gereken bilgiyi bu çerez şifreli olarak tutar). Yani bir yöneticinin oturumu sonlandırması yalnızca o uygulamadaki girişi bitirir; birinin her yerde parola girmesini istiyorsanız kullanıcıyı devre dışı bırakın ya da parolasını değiştirin.
-- **Çıkış:** Kale oturumunu sunucunuz kendisi kapatır (Kale'nin gRPC `EndSession` çağrısı, uygulamanızın kendi kimlik bilgileriyle). Böylece tarayıcı Kale'nin çıkış sayfasına hiç varmasa da (sekme kapatıldıysa ya da Kale'nin giriş çerezinin süresi dolduysa) oturumun belirteçleri artık kabul edilmez. Kale'ye bunun için ulaşılamazsa çıkış yine de tamamlanır (logda bir uyarı kalır); oturum Kale'nin çıkış sayfasında ya da süresi dolunca kapanır.
-- **Kale'ye ulaşılamadığında:** kullanıcı giriş yapmış olarak kalır; bir sonraki istek yeniden dener. Yalnızca Kale'nin reddi birinin çıkışını yaptırır.
+- **Oturum sona erdiğinde** (bir yönetici sonlandırdı, kullanıcı başka bir cihazdan giriş yaptı, erişimi ya da rolü kaldırıldı): kullanıcının **yalnızca bu uygulamadan** çıkışı yapılır. Kullanıcının gördüğü: bir `fetch` **401** alır (çoğu zaman yenilemeden önce API'nizin `[Authorize]` kontrolünden), açtığı bir sonraki sayfa da Kale'nin girişine gider. Kale onu hemen yeniden içeri almak yerine parolasını sorar (aksi hâlde bu giriş, diğer cihazdaki oturumu da sonlandırırdı). Diğer uygulamaları onu parola sormadan içeri almaya devam eder. Birinin her yerde parola girmesini istiyorsanız kullanıcıyı devre dışı bırakın ya da parolasını değiştirin.
+  - Nasıl: `/auth/login` bir girişe güvenmeden önce Kale'ye sorar (belirteç henüz taze olsa bile yeniler); bir çerez (`kale.<anahtar>.ask-password`) de bir sonraki girişte parolanın sorulmasını sağlar. Bu çerez bir kolaylıktır, güvenlik garantisi değildir: çerez yoksa olağan bir giriş yapılır. Kullanıcının kendi çıkışının (`POST /auth/logout`) oturum sona erdikten sonra da Kale'den çıkış yapabilmesi için gerekeni de şifreli olarak tutar.
+- **Çıkış:** Kale oturumunu sunucunuz kendisi kapatır (Kale'nin gRPC `EndSession` çağrısı, uygulamanızın kendi kimlik bilgileriyle). Böylece tarayıcı Kale'nin çıkış sayfasına hiç varmasa da (ör. sekme kapatıldıysa) oturumun belirteçleri artık kabul edilmez. Kale'ye bunun için ulaşılamazsa çıkış yine de tamamlanır (logda bir uyarı kalır); oturum Kale'nin çıkış sayfasında ya da süresi dolunca kapanır.
+- **Kale'ye ulaşılamadığında:** kullanıcı giriş yapmış olarak kalır; bir sonraki istek yeniden dener. Kullanıcının çıkışı ancak Kale reddederse yapılır.
 - **Giriş yapılmamışsa:** korunan bir uç nokta `fetch`'e **401** ile yanıt verir, açılmakta olan bir sayfayı ise Kale'nin girişine gönderir. Giriş yapılmış ama izin yoksa: **403**.
 - **Kale girişi reddettiğinde** (ör. kullanıcının uygulamanıza erişimi yok): tarayıcı `?kaleError=access_denied` ile `returnUrl`'e döner; arayüzünüz kendi mesajını gösterir. O sayfa da giriş gerektiriyorsa tarayıcıyı yeniden Kale'ye göndermek yerine **401** döner (Kale hemen yine reddederdi).
 - **Siteler arası isteklere karşı:** bir şeyi değiştiren istek (POST, PUT, PATCH, DELETE) yalnızca kendi sitenizden geliyorsa (`Origin` başlığına göre) giriş yapılmış sayılır. Çıkış da aynı denetimi yapar.
@@ -449,12 +460,30 @@ if (me.status === 401) {
 
 **Akılda tutulacaklar:**
 
-- **Dönüş adresleri**, Kale'ye kaydedilenlerle (adım 1) port dahil **birebir aynı olmalıdır**. Ters vekil sunucunun (reverse proxy) arkasındaysanız asıl şemayı ve sunucu adını iletin (`app.UseForwardedHeaders()`): dönüş adresi ve aynı köken denetimleri bunlardan oluşturulur.
+- **Dönüş adresleri**, Kale'ye kaydedilenlerle (adım 1) port dahil **birebir aynı olmalıdır**.
+- **TLS'i sonlandıran bir ters vekil sunucunun (reverse proxy) arkasında** sunucunuz isteği `http` olarak (belki de vekil sunucunun adıyla) görür; oysa dönüş adresi ve aynı köken denetimleri isteğin şemasından ve sunucu adından oluşturulur. ASP.NET Core'a hangi vekil sunucuya inanacağını söyleyin, sonra `app.UseForwardedHeaders()`'ı en başta çağırın. Tek başına `app.UseForwardedHeaders()` hiçbir şey değiştirmez: varsayılan olarak hiçbir başlığı okumaz.
+
+```csharp
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    // Tarayıcının kullandığı şema. Vekil sunucunuz dışarıdaki Host başlığını olduğu gibi iletmiyorsa
+    // ForwardedHeaders.XForwardedHost'u da (AllowedHosts ile) ekleyin.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.KnownProxies.Add(IPAddress.Parse("10.0.0.5"));   // vekil sunucunuzun adresi: yalnızca onun başlıkları geçerli
+});
+
+var app = builder.Build();
+app.UseForwardedHeaders();   // en başta, her şeyden önce
+```
+
 - **API'nizin retleri ne anlama gelir:** **401**: giriş yapılmamış ya da Kale oturumu sona ermiş (sonlandırılmış, başka yerden giriş yapılmış, kullanıcı devre dışı bırakılmış, erişimi ya da rolü kaldırılmış); giriş sayfasını açın. **403**: giriş yapılmış ama rolünde bu işlem yok; "İzniniz yok" mesajı gösterin, döngü içinde yeniden denemeyin. **503**: oturumu kontrol etmek için Kale'ye ulaşılamadı; bu sırada kimse içeri giremez, biraz sonra yeniden deneyin.
 
 ## 12. Diğer arayüzler ve diller (düz HTTP)
 
-Kale standart OpenID Connect konuşur; bu yüzden her dil kullanıcıları giriş yaptırabilir. Keşif belgesi (discovery) `<Kale adresi>/.well-known/openid-configuration` adresindedir. OpenID Connect kitaplıklarının çoğu yalnızca Kale adresine, anahtarınıza ve sırrınıza ihtiyaç duyar. Kitaplığı "authorization code + PKCE" olarak, `openid offline_access` kapsamlarıyla (scope) ayarlayın.
+Kale standart OpenID Connect kullanır; bu yüzden her dil kullanıcıları giriş yaptırabilir. Keşif belgesi (discovery) `<Kale adresi>/.well-known/openid-configuration` adresindedir. OpenID Connect kitaplıklarının çoğu yalnızca Kale adresine, anahtarınıza ve sırrınıza ihtiyaç duyar. Kitaplığı "authorization code + PKCE" olarak, `openid offline_access` kapsamlarıyla (scope) ayarlayın.
 
 Aynı akış elle, yerel Kale için. `orders` ve `http://localhost:5199` yerine kendi anahtarınızı ve dönüş adresinizi kullanın; dönüş adresi kayıtlı olmalıdır (`register-app.sh ... --web <adres>`).
 
@@ -502,7 +531,7 @@ curl -s http://auth.kale.localhost:8080/connect/token -u "orders:<istemci sırr�
   -d grant_type=refresh_token -d "refresh_token=<refresh_token>"
 ```
 
-**6. Çıkış:** tarayıcıyı `id_token_hint=<id_token>` ve `post_logout_redirect_uri=<kayıtlı bir çıkış dönüş adresi>` ile `connect/endsession` adresine gönderin. Kale oturumu sonlandırır ve kendi giriş çerezini siler. Bunun için tarayıcının oraya geçerli bir Kale giriş çereziyle varması gerekir; bu yüzden önce oturumu sunucunuzdan da kapatın: gRPC `kale.auth.v1.SessionService/EndSession` çağrısı, `session_id` olarak ID belirtecindeki `sid`, kimlik doğrulaması da uygulamanızın client credentials belirteciyle (`grant_type=client_credentials`; sözleşme `Kale.Auth.Contracts` içindeki `sessions.proto`). Zaten kapanmış bir oturumu kapatmak da başarılı sayılır; başka bir uygulamanın oturumu için `NOT_FOUND` döner.
+**6. Çıkış:** tarayıcıyı `id_token_hint=<id_token>` ve `post_logout_redirect_uri=<kayıtlı bir çıkış dönüş adresi>` ile `connect/endsession` adresine gönderin. Kale, kimlik belirtecinin gösterdiği oturumu sonlandırır (kendi giriş çerezi olsun ya da olmasın); tarayıcı Kale'de o kullanıcı olarak giriş yapmışsa Kale'den de çıkışını yapar. Oraya hiç varmayan bir tarayıcı (kapatılmış bir sekme) oturumu açık bırakır; bu yüzden önce oturumu sunucunuzdan da kapatın: gRPC `kale.auth.v1.SessionService/EndSession` çağrısı, `session_id` olarak kimlik belirtecindeki `sid`, kimlik doğrulaması da uygulamanızın client credentials belirteciyle (`grant_type=client_credentials`; sözleşme `Kale.Auth.Contracts` içindeki `sessions.proto`). Zaten kapanmış bir oturumu kapatmak da başarılı sayılır; başka bir uygulamanın oturumu için `NOT_FOUND` döner.
 
 **Girişteki hatalar** dönüş adresinize `?error=...` olarak gelir:
 
@@ -511,12 +540,14 @@ curl -s http://auth.kale.localhost:8080/connect/token -u "orders:<istemci sırr�
 | `access_denied` | Kullanıcının uygulamanıza etkin erişimi ya da rolü yok, veya uygulama devre dışı. |
 | `login_required` | `prompt=none` gönderdiniz ve kullanıcı Kale'de giriş yapmamış. |
 | `account_selection_required` | `prompt=none` gönderdiniz ve kullanıcının bir rol seçmesi gerekiyor. |
+| `interaction_required` | `prompt=none` gönderdiniz ve kullanıcının önce iki adımlı girişi kurması gerekiyor (Kale bunu orada zorunlu tutuyor). |
 
 **İsteğe bağlı giriş parametreleri:**
 
 - **`prompt=login`:** parolayı her zaman sor.
 - **`prompt=none`:** hiçbir sayfa gösterme; bunun yerine yukarıdaki hatalardan birini döndür.
 - **`max_age=<saniye>`:** son giriş bundan eskiyse parolayı yeniden sor.
+- **`kale_role=<rol kimliği>`:** varsayılan rol ya da rol seçimi yerine o rolle giriş yap; ör. kullanıcının rol değiştirmesi için. Kullanıcının Kale'deki girişi sürdükçe parola sorulmaz ve yeni oturum (yeni rolüyle) eskisini sonlandırır. Kullanıcının sahip olmadığı bir rol yok sayılır: Kale, parametre hiç yokmuş gibi varsayılan rolü kullanır ya da sorar. Rol kimliği, yönetim arayüzünde rolün sayfasının adresindedir.
 
 **Başka bir dilde yazılmış API:** `Kale.Auth.Client` .NET içindir. Başka bir dilde yazılmış bir API için:
 
@@ -535,13 +566,15 @@ Masaüstü uygulaması (WPF ya da kullanıcının bilgisayarında çalışan her
 
 Bunların hepsini **`Kale.Auth.Desktop`** paketi yapar. Hiçbir pakete bağımlı değildir ve düz `net10.0` hedefler; WPF'te, WinForms'ta, konsol uygulamalarında ve her işletim sisteminde çalışır.
 
-**1. Masaüstü girişini açın.** Varsayılan olarak kapalıdır. Yönetim arayüzünde **Uygulamalar**'ı, sonra anahtarınızı açıp **Masaüstü girişini aç**'ı seçin. Yerelde `./scripts/register-app.sh orders --desktop <proje>...` kayıt sırasında açar; sonradan açmak için `admin desktop-sign-in orders on` yeterlidir.
+**1. Masaüstü girişini açın.** Varsayılan olarak kapalıdır. Yönetim arayüzünde **Uygulamalar**'ı, sonra anahtarınızı açıp **Masaüstü girişini aç**'ı seçin. Yerelde `./scripts/register-app.sh orders --desktop <proje>...` kayıt sırasında açar; sonradan açmak için `podman exec kale-authservice dotnet AuthService.dll admin desktop-sign-in orders on` komutunu çalıştırın.
 
 **2. Paketi masaüstü projesine ekleyin:**
 
 ```bash
 dotnet add package Kale.Auth.Desktop
 ```
+
+(NuGet kaynağı yoksa paketi diğerleri gibi Kale deposunda oluşturun: `dotnet pack src/Auth.Desktop -c Release -o ./packages`. Başka bir Kale paketine ihtiyaç duymaz.)
 
 **3. Giriş yapın ve API'nizi çağırın.** Bütün uygulama için tek bir `KaleDesktopSignIn` yeter (belirteçleri o tutar):
 
@@ -564,7 +597,7 @@ var api = new HttpClient(new KaleBearerHandler(signIn) { InnerHandler = new Http
 var orders = await api.GetStringAsync("orders");
 ```
 
-Bir **WPF** penceresinde (`using System.Net;` ve `using System.Net.Http.Json;` ile):
+Bir **WPF** penceresinde (`using System.ComponentModel;`, `using System.Net;` ve `using System.Net.Http.Json;` ile):
 
 ```csharp
 public partial class MainWindow : Window
@@ -584,7 +617,18 @@ public partial class MainWindow : Window
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadOrdersAsync();
 
-    private async void SignOut_Click(object sender, RoutedEventArgs e) => await _signIn.SignOutAsync();
+    private async void SignOut_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await _signIn.SignOutAsync();   // belirteçleri burada unutur, sonra tarayıcıda Kale'nin çıkışını açar
+        }
+        catch (Exception error) when (error is Win32Exception or IOException)
+        {
+            // Burada çıkış yapıldı; tarayıcı açılamadı (ya da RefreshTokenStore'unuz hata verdi).
+            MessageBox.Show(error.Message);
+        }
+    }
 
     private async Task LoadOrdersAsync(bool signInIfNeeded = true)
     {
@@ -615,9 +659,10 @@ public partial class MainWindow : Window
             UserName.Text = _signIn.User?.Name;
             return true;
         }
-        catch (Exception error) when (error is KaleSignInException or TimeoutException or HttpRequestException)
+        catch (Exception error) when (error is KaleSignInException or TimeoutException or HttpRequestException or Win32Exception)
         {
-            // Kale reddetti (ör. erişim yok), kullanıcı tarayıcıda girişi bitirmedi ya da Kale'ye ulaşılamadı.
+            // Kale reddetti (ör. erişim yok), kullanıcı tarayıcıda girişi bitirmedi, Kale'ye ulaşılamadı ya da tarayıcı
+            // açılamadı.
             MessageBox.Show(error.Message);
             return false;
         }
@@ -641,7 +686,7 @@ public partial class MainWindow : Window
 | Güvenlik duvarı | Giriş sürerken (tarayıcı dönene kadar, en çok `SignInTimeout`, 5 dakika) uygulama yalnızca `127.0.0.1`'i dinler: başka bilgisayarlar ulaşamaz, ama aynı bilgisayardaki programlar ve web sayfaları ulaşabilir. Bu yüzden `state` denetlenir ve kod yalnızca uygulamanın bildiği PKCE doğrulayıcısıyla işe yarar. |
 | Yerel geliştirme | Kale'nin yerel adresi düz http'dir: orada `AllowInsecureHttpDevOnly = true` yapın, dağıttığınız sürümde asla. |
 
-## 14. Kale nasıl davranır (ne beklemeli)
+## 14. Kale nasıl davranır (neler olur)
 
 | Durum | Ne olur |
 |---|---|
@@ -650,21 +695,22 @@ public partial class MainWindow : Window
 | Bir parola girişi ne kadar süre yeter | Kale'deki giriş, parolanın girildiği andan itibaren 8 saat sürer; bu sürenin sonuna doğru başlayan bir oturum da kendi 8 saatini doldurur. Yani bir parola girişi bir uygulamada 16 saate kadar yetebilir. |
 | Oturum ne zaman başlar | Uygulamanız kodu belirteçlerle değiştirdiğinde; Kale giriş sayfasını gösterdiğinde ya da kodu gönderdiğinde değil. |
 | Kullanıcı yeniden giriş yapar (başka cihaz, başka tarayıcı) | **Uygulamanızdaki** önceki oturumu, yeni girişin kodu belirteçlerle değiştirildiğinde sona erer; belirteçleri reddedilir. Diğer uygulamalardaki oturumları kalır. |
-| Bir yönetici oturumu sonlandırır, kullanıcıyı devre dışı bırakır, erişimini ya da rolünü kaldırır | Oturum sona erer. API'niz belirtecini yaklaşık bir saniye içinde reddeder (Kale ile akışı kesikse 20 saniye içinde). Yenileme hemen reddedilir. |
+| Bir yönetici oturumu sonlandırır, kullanıcıyı devre dışı bırakır, erişimini ya da rolünü kaldırır | Oturum sona erer. API'niz belirtecini yaklaşık bir saniye içinde reddeder (Kale'den gelen olay akışı kesikse 20 saniye içinde). Yenileme hemen reddedilir. |
 | Bir yönetici uygulamanızı devre dışı bırakır | Uygulamaya kimse giriş yapamaz ve içindeki tüm açık oturumlar sona erer. Uygulama yeniden etkinleştirildiğinde kullanıcılar tekrar giriş yapar; eski oturumlar geri gelmez. |
 | Bir yönetici bir rolün işlemlerini değiştirir | Giriş yapmış kullanıcılar için yaklaşık bir saniye içinde geçerli olur (Kale ile akışı kesikse 5 dakika içinde). |
-| Kale yanıt vermez | Önbellekteki yanıtlar süreleri dolana kadar kullanılır (bir oturum için 20 saniye, bir rolün işlemleri için 5 dakika). Süre dolunca API'niz Kale'ye yeniden sorar. Kale 5 saniye içinde yanıt vermezse son yanıt en fazla 5 dakika daha kullanılır; bu süre de geçince API'niz isteği reddeder (503). Kale'den yanıt almadan kimseyi içeri almaz. Bir olayla önbellekten silinmiş bir yanıt (sonlandırılmış bir oturum, değiştirilmiş bir rol) da yeniden kullanılmaz. |
+| Kale yanıt vermez | Önbellekteki yanıtlar süreleri dolana kadar kullanılır (bir oturumunki Kale'den gelen olay akışı açıkken 2 dakika, kesikken 20 saniye; bir rolün işlemleri 5 dakika). Süre dolunca API'niz Kale'ye yeniden sorar. Kale 5 saniye içinde yanıt vermezse son yanıt en fazla 5 dakika daha kullanılır; bu süre de geçince API'niz isteği reddeder (503). Kale'den yanıt almadan kimseyi içeri almaz. Bir olayla önbellekten silinmiş bir yanıt (sonlandırılmış bir oturum, değiştirilmiş bir rol) da yeniden kullanılmaz. |
 | Kullanıcının birden çok rolü var | Erişiminde varsayılan rol yoksa Kale girişte hangisini kullanacağını sorar. Bir oturumun tek rolü olur. Başka bir rolü kullanmak için kullanıcı yeniden giriş yapıp onu seçer. |
 
 ## 15. Canlı ortama geçiş
 
 - **Kale adresi** `https://` olmalı (`Kale:Authority`). `AllowInsecureHttpDevOnly` ayarını kaldırın: uygulamanız bu ayarla Development/Testing dışında açılmaz.
 - **gRPC** varsayılan olarak aynı `https://` adrese gider. Kale ekibi başka bir adres vermedikçe `Kale:GrpcAddress` ayarını boş bırakın.
-- **Kale'nin sertifikası kurumunuzun kendi (iç) sertifika otoritesinden geliyorsa** uygulamanız, makinedeki diğer https istemcileri gibi o otoriteye güvenmelidir. Otoritenin sertifikasını makinenin güven deposuna ekleyin: Windows'ta "Güvenilen Kök Sertifika Yetkilileri" deposuna; bir Linux konteynerinde dosyayı bağlayıp `SSL_CERT_FILE` ile gösterin (Kale'nin üretim örneği, örnek uygulaması için böyle yapıyor; bu dosya sistemin listesinin yerine geçer, uygulamanızın ihtiyaç duyduğu bütün otoriteleri içine koyun) ya da `update-ca-certificates` ile ekleyin. Sertifika denetimini asla kapatmayın. (`KaleAuthOptions.BackchannelHandler` kendi denetimini yapabilir, ama böyle bir handler olay akışında HTTP/2 keep-alive ping'i göndermez; bu yüzden güven deposunu tercih edin.)
+- **Ağ:** sunucularınızın Kale'ye HTTP/2 ile dışa doğru HTTPS bağlantısı kurabilmesi gerekir (443 ya da Kale'nin adresindeki port). Her kopya, çalıştığı sürece Kale'nin olayları için bir gRPC akışını açık tutar: aradaki vekil sunucu ya da güvenlik duvarı HTTP/2'ye izin vermeli, uzun süren bağlantıları kesmemeli ve tamponlamamalıdır. Akış koptuğunda logda `The invalidation stream ended; reconnecting in …` görünür (16. bölüm).
+- **Kale'nin sertifikası kurumunuzun kendi (iç) sertifika otoritesinden geliyorsa** uygulamanız, makinedeki diğer https istemcileri gibi o otoriteye güvenmelidir. Otoritenin sertifikasını makinenin güven deposuna ekleyin: Windows'ta "Güvenilen Kök Sertifika Yetkilileri" deposuna; bir Linux konteynerinde dosyayı bağlayıp `SSL_CERT_FILE` ile gösterin (Kale'nin canlı ortam örneği, örnek uygulaması için böyle yapıyor; bu dosya sistemin listesinin yerine geçer, uygulamanızın ihtiyaç duyduğu bütün otoriteleri içine koyun) ya da `update-ca-certificates` ile ekleyin. Sertifika denetimini asla kapatmayın. (`KaleAuthOptions.BackchannelHandler` kendi denetimini yapabilir, ama böyle bir handler olay akışında HTTP/2 keep-alive ping'i göndermez; bu yüzden güven deposunu tercih edin.)
 - **Sırlar dosya olarak:** istemci sırrı bağlanmış bir dosyadır (Podman secret). `Kale:ClientSecretFile` ile okunur, asla ortam değişkeni olarak verilmez.
 - **Kesintisiz yeni sır:** Kale size yeni bir istemci sırrı verdiğinde eski sır bir süre daha (varsayılan 7 gün; tam zamanı Kale ekibi görür) çalışır. Podman secret'ınızı değiştirin ve kopyalarınızı tek tek yeniden başlatın (sır açılışta okunur). Hepsi yeni sırla çalışınca Kale ekibine haber verin; eski sırrı onlar kaldırır. Sır sızdıysa eskisini hemen de durdurabilirler.
 - **Canlı ortam adreslerinizi** Kale'ye kaydedin (`https://…/signin-oidc`, `https://…/signout-callback-oidc`). Her ortamın kendi Kale uygulaması ve sırrı olabilir.
-- **Bir web arayüzü (`Kale.Auth.Web`)** kullanıcılarının girişlerini ASP.NET Core Data Protection ile şifreleyerek tutar. Bu anahtarları kalıcı bir yerde saklayın (ör. bağlanmış bir birimde `builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`): yoksa konteynerde her yeniden başlatmada kaybolurlar ve tüm kullanıcıların çıkışı yapılır. Birden çok kopya çalıştırıyorsanız bu anahtarları paylaştırın ve ortak bir `IDistributedCache` (ör. Valkey) kaydedin; böylece her kopya her girişi tanır. Ters vekil sunucunun arkasında `app.UseForwardedHeaders()` kullanın; dönüş adresleri dışarıdan görünen `https://` adresle oluşsun.
+- **Bir web arayüzü (`Kale.Auth.Web`)** kullanıcılarının girişlerini ASP.NET Core Data Protection ile şifreleyerek tutar. Bu anahtarları kalıcı bir yerde saklayın (ör. bağlanmış bir birimde `builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`): yoksa konteynerde her yeniden başlatmada kaybolurlar ve tüm kullanıcıların çıkışı yapılır. Birden çok kopya çalıştırıyorsanız bu anahtarları paylaştırın ve ortak bir `IDistributedCache` (ör. Valkey) kaydedin; böylece her kopya her girişi tanır. Ters vekil sunucunun arkasında forwarded header'ları ayarlayın (11. bölüm, "TLS'i sonlandıran bir ters vekil sunucunun arkasında"); dönüş adresleri dışarıdan görünen `https://` adresle oluşsun.
 
 Örnek `appsettings.Production.json` (içinde sır yok):
 
@@ -682,15 +728,16 @@ public partial class MainWindow : Window
 
 | Belirti | Olası neden |
 |---|---|
-| Açılışta hata: "Set KaleAuthOptions.ApplicationKey and ClientSecret." | Sır ayarlanmamış. Yerelde: projenin klasöründe `dotnet user-secrets set "Kale:ClientSecret" ...`. (`dotnet run --no-build` ile, son derlemeden sonra kurulan user secrets görülmez; normal `dotnet run` kullanın.) |
+| Açılışta hata: "Kale isn't configured: set Kale:Authority, Kale:ApplicationKey and Kale:ClientSecret …" (`services.AddKaleAuth(options => …)` ile: "Set KaleAuthOptions.ApplicationKey and ClientSecret.") | Bir ayar eksik, çoğunlukla sır. Yerelde `scripts/register-app.sh` hepsini yazar (adım 1); ya da sırrı kendiniz girin: projenin klasöründe `dotnet user-secrets set "Kale:ClientSecret" ...`. (`dotnet run --no-build` ile, son derlemeden sonra kurulan user secrets deposu görülmez; normal `dotnet run` kullanın.) |
 | Açılışta hata: "...must use https (AllowInsecureHttpDevOnly is for local development only)." | `AllowInsecureHttpDevOnly` olmadan bir `http://` adres. |
 | Açılışta bir uç noktanın `[Authorize]`'ı hakkında hata | `AddKaleAuth<T>`'ye verilenden başka bir enum'un üyelerini kullanıyor. |
 | Açılışta hata: "KaleAuthOptions.AllowInsecureHttpDevOnly is only allowed in Development and Testing." | `AllowInsecureHttpDevOnly` Development/Testing dışında ayarlanmış. Kaldırın ve `https://` adresler kullanın. |
-| Logda: `AuthService rejected this application's operations: …` | Bir işlem adı geçersiz (ör. Türkçe bir harf ya da 100 karakterden uzun) veya `[Implies]` döngü oluşturuyor. Log hangisi olduğunu söyler. Düzeltene kadar hiçbir işlem kaydedilmez ve `kale` sağlık denetimi Unhealthy olur (`/health` 503 döner). |
+| Logda: `AuthService rejected this application's operations: …` | Bir işlem adı kurallara uymuyor (ör. Türkçe bir harf ya da 100 karakterden uzun) veya `[Implies]` döngü oluşturuyor. Log hangisi olduğunu söyler. Düzeltene kadar hiçbir işlem kaydedilmez ve `kale` sağlık denetimi Unhealthy olur (`/health` 503 döner). |
 | Logda, tekrar tekrar: `Couldn't register operations with AuthService; retrying in …` | Kale'ye ulaşılamıyor (`Kale:GrpcAddress` ayarını, yerelde `http://localhost:8081/`, ve ortamın çalıştığını kontrol edin) ya da istemci sırrı yanlış (Kale uygulamanın kendi girişini reddeder). |
 | Her çağrıda 401 | Belirteç yok, süresi dolmuş, ya da başka bir uygulama için üretilmiş (`aud` anahtarınız değil). |
 | Giriş yapmış bir kullanıcıya 401 | Kale oturumu sona ermiş (bir yönetici sonlandırmış, başka bir cihazdan giriş yapılmış, kullanıcı devre dışı bırakılmış, erişimi ya da rolü kaldırılmış). Kullanıcı yeniden giriş yapar. |
 | İzni olması gereken bir kullanıcıya 403 | Rolünde işlem yok (yönetim arayüzünde **Roller**'e bakın). |
+| Logda tekrarlanan uyarı: `The invalidation stream ended; reconnecting in …` | Uygulama kopyanız Kale'den gelen olay akışını kaybetti: Kale yeniden başladı ya da bir vekil sunucu veya güvenlik duvarı uzun süren HTTP/2 bağlantılarını kesiyor (15. bölüm). Bu sırada önbellekteki yanıtların süresi daha çabuk dolar (bir oturum için 20 saniye). Arada bir olması normaldir; birkaç dakikada bir oluyorsa düzeltilmesi gereken bir ağ ayarıdır. |
 | API'nizden 503 | API'niz Kale'ye ulaşamıyor (`Kale:GrpcAddress` ayarına ve Kale'nin çalıştığına bakın) ve daha önce önbelleğe alınmış bir yanıt da yerini tutamıyor. |
 | Giriş sitenizde `error=access_denied` ile bitiyor (`Kale.Auth.Web` ile: `?kaleError=access_denied`) | Kullanıcının uygulamanıza etkin erişimi ya da rolü yok (adım 6), veya uygulama devre dışı. |
 | Bir web arayüzünün logunda: `Couldn't end the user's Kale session from the server` | Web arayüzü Kale'nin gRPC adresine ulaşamıyor (`Kale:GrpcAddress` ayarına bakın, yerelde `http://localhost:8081/`). Burada çıkış yine de yapıldı; oturum Kale'nin çıkış sayfasında ya da süresi dolunca kapanır. |
@@ -699,7 +746,7 @@ public partial class MainWindow : Window
 | Kale giriş sayfası yerine hata gösteriyor | `redirect_uri` kayıtlı bir giriş dönüş adresiyle birebir aynı değil. |
 | Yenilerken `invalid_grant` | Eski bir yenileme belirteci (30 saniyeden önce yenisiyle değiştirilmiş) ya da oturum sona ermiş. Yeniden giriş yapın. |
 
-## 17. Başvuru
+## 17. Ayarlar ve uç noktalar
 
 **`KaleAuthOptions`** (yapılandırma bölümü `Kale`):
 
@@ -707,7 +754,8 @@ public partial class MainWindow : Window
 |---|---|---|
 | `Authority` | evet | Kale'nin adresi, ör. `https://auth.example.com/`. |
 | `ApplicationKey` | evet | Uygulamanızın Kale'deki anahtarı. |
-| `ClientSecret` | evet | İstemci sırrınız (user secrets'tan ya da `ClientSecretFile`'dan okunur). |
+| `ClientSecret` | evet | İstemci sırrınız (yerelde user secrets deposundan). |
+| `ClientSecretFile` | konteynerlerde | İstemci sırrını tutan dosya (bağlanmış bir Podman secret); açılışta `ClientSecret` yerine okunur. |
 | `GrpcAddress` | hayır | `Authority` değilse Kale'nin gRPC adresi (yerelde `http://localhost:8081/`). |
 | `AllowInsecureHttpDevOnly` | hayır | `http://` adreslere izin verir; yalnızca Development/Testing. |
 
