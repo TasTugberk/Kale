@@ -2,7 +2,7 @@
 
 [English](quickstart.en.md) · **Türkçe**
 
-Makinenizde beş adım. Gerekenler: **.NET 10 SDK**, **Podman**, **jq** ve Kale deposunun bir kopyası. Geri kalan her şey (web üzerinden giriş, canlı ortam, diğer diller) [ayrıntılı kılavuzda](guide.tr.md).
+Kendi makinenizde beş adımda. Gerekenler: **.NET 10 SDK**, **Podman**, **jq** ve Kale deposunun bir kopyası. Geri kalan her şey (web üzerinden giriş, canlı ortam, diğer diller) [ayrıntılı kılavuzda](guide.tr.md).
 
 ## 1. Kale'yi başlatın (bir kez)
 
@@ -29,7 +29,7 @@ dotnet nuget add source <şirketinizin NuGet kaynağı> --name kale --configfile
 dotnet add package Kale.Auth.Client
 ```
 
-**Aksi halde** paketi bir kez, Kale deposunda oluşturun:
+**Kaynak yoksa** paketi Kale deposunda bir kez derleyin:
 
 ```bash
 dotnet pack src/Auth.Contracts -c Release -o ./packages
@@ -44,7 +44,7 @@ dotnet nuget add source /path/to/kale/packages --name kale --configfile nuget.co
 dotnet add package Kale.Auth.Client
 ```
 
-Klasörünüzde zaten bir `nuget.config` varsa `dotnet new nugetconfig` adımını atlayın (var olanın üzerine yazmayı reddeder). Bir değişiklikten sonra Kale'yi yeniden paketlerseniz önce Kale'nin `Directory.Build.props` dosyasındaki `VersionPrefix` değerini artırın: NuGet elindeki sürümün kopyasını vermeye devam eder.
+Klasörünüzde zaten bir `nuget.config` varsa `dotnet new nugetconfig` adımını atlayın (var olanın üzerine yazmayı reddeder). Bir değişiklikten sonra Kale'yi yeniden paketlerseniz önce Kale'nin `Directory.Build.props` dosyasındaki `VersionPrefix` değerini artırın: NuGet aynı sürüm numarasında önbelleğindeki eski paketi kullanmaya devam eder.
 
 ## 3. Projenizi Kale'ye bağlayın
 
@@ -54,9 +54,9 @@ Kale deposunda, uygulamanızın anahtarı (burada `inventory`) ve projenizin kla
 ./scripts/register-app.sh inventory /path/to/Inventory.Api
 ```
 
-Bu komut uygulamayı Kale'ye kaydeder ve projenizin ihtiyaç duyduğu her şeyi (Kale'nin adresi, anahtar, istemci sırrı) projenin .NET user secrets'ına yazar. `appsettings` dosyalarınıza dokunulmaz ve sır deponuza hiç girmez.
+Bu komut uygulamayı Kale'ye kaydeder ve projenizin ihtiyaç duyduğu her şeyi (Kale'nin adresi, anahtar, istemci sırrı) projenin .NET kullanıcı sırlarına (user secrets) yazar. `appsettings` dosyalarınıza dokunulmaz ve sır git deponuza hiç girmez.
 
-Bir seçenek: **`--web <adres>`** (ör. `--web http://localhost:5000`) kullanıcıların uygulamaya o adresteki bir web arayüzü üzerinden giriş yapmasını ya da API'nizi denemek için elle giriş yapmanızı sağlar (bu sayfanın sonuna bakın). Bu dönüş adreslerini sonradan yönetim arayüzünde de ekleyip değiştirebilirsiniz: **Uygulamalar** → uygulamanızın anahtarı. Uygulamanın birden çok projesi varsa (ör. bir API ve bir web arayüzü), hepsinin klasörlerini bu tek komutta listeleyin: aynı anahtarı ve aynı sırrı paylaşırlar.
+İsteğe bağlı: **`--web <adres>`** (ör. `--web http://localhost:5000`) kullanıcıların uygulamaya o adresteki bir web arayüzü üzerinden giriş yapmasını ya da API'nizi denemek için elle giriş yapmanızı sağlar (bu sayfanın sonuna bakın). Bu dönüş adreslerini sonradan yönetim arayüzünde de ekleyip değiştirebilirsiniz: **Uygulamalar** → uygulamanızın anahtarı. (`--desktop` masaüstü girişini açar; bkz. [kılavuz](guide.tr.md#13-masaüstü-wpf-uygulamaları).) Uygulamanın birden çok projesi varsa (ör. bir API ve bir web arayüzü), hepsinin klasörlerini bu tek komutta listeleyin: aynı anahtarı ve aynı sırrı paylaşırlar.
 
 ## 4. Kodu yazın
 
@@ -117,7 +117,7 @@ O kullanıcının belirteciyle `/stock` artık **200** döner; işlemi olmayan b
 
 ## API'nizi bir kullanıcı olarak çağırmak
 
-Bir istek, giriş yapmış kullanıcının erişim belirtecini (`Authorization: Bearer …`) ister. Bu belirteci, kullanıcı Kale üzerinden giriş yaptığında uygulamanızın web arayüzü alır:
+Her istekte giriş yapmış kullanıcının erişim belirteci (`Authorization: Bearer …`) gönderilmelidir. Bu belirteci, kullanıcı Kale üzerinden giriş yaptığında uygulamanızın web arayüzü alır:
 
 - **Denemek için en hızlı yol:** yönetim arayüzünde **Test belirteci** sayfasını açın (yalnızca yerel geliştirmede), uygulamanızı ve bir kullanıcı seçip **Belirteç al**'a basın. Sayfa, API'nizi bununla çağıracak bir `curl` satırı gösterir.
 - **Bir ASP.NET Core projesinin sunduğu ya da önünde durduğu bir web arayüzü (ör. React):** `Kale.Auth.Web` paketi kullanıcıları `builder.AddKaleSignIn()` ve `app.MapKaleSignIn()` ile giriş yaptırır, belirteçlerini yeniler ve API çağrılarınıza ekler; bkz. [kılavuzun 7. adımı](guide.tr.md#11-adım-7-web-arayüzünüzden-kullanıcıları-giriş-yaptırın).
@@ -126,6 +126,6 @@ Bir istek, giriş yapmış kullanıcının erişim belirtecini (`Authorization: 
 ## Sonra
 
 - İşlemlerin ve `[Authorize]`'ın kuralları (VEYA, VE, controller'lar): [kılavuz, 3. ve 4. adımlar](guide.tr.md#7-adım-3-kullanıcıların-yapabileceklerini-listeleyin-işlemler)
-- Ne beklemeli (belirteç ömürleri, sonlandırılan oturumlar, uygulama başına tek oturum): [kılavuz, 14. bölüm](guide.tr.md#14-kale-nasıl-davranır-ne-beklemeli)
+- Neler olur (belirteç ömürleri, sonlandırılan oturumlar, uygulama başına tek oturum): [kılavuz, 14. bölüm](guide.tr.md#14-kale-nasıl-davranır-neler-olur)
 - Canlı ortama geçiş: [kılavuz, 15. bölüm](guide.tr.md#15-canlı-ortama-geçiş)
 - Bir şey çalışmıyor: [sorun giderme](guide.tr.md#16-sorun-giderme)

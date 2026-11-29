@@ -80,7 +80,7 @@ An administrator then decides in Kale's admin UI which people get which operatio
 ```
 
 - Orders.Api checks each token's signature itself, and asks Kale (over gRPC) whether the session is still active and which operations its role has. The answers are cached for a short time.
-- When an administrator stops a session or edits a role, Kale tells your API at once (over a gRPC stream that `Kale.Auth.Client` keeps open, on the same connection as its questions), and your API forgets its cached answer within about a second. While that stream is interrupted, the cached answers simply run out: at most 20 seconds for a session, 5 minutes for a role's operations.
+- When an administrator stops a session or edits a role, Kale tells your API at once (over a gRPC stream that `Kale.Auth.Client` keeps open, on the same connection as its questions), and your API forgets its cached answer within about a second. While that stream is interrupted, the cached answers simply run out: at most 20 seconds for a session, 5 minutes for a role's operations. (While the stream is up, a session's answer is kept for 2 minutes: its "session stopped" event removes it at once anyway.)
 
 ## 4. Before you start
 
@@ -101,20 +101,17 @@ Your application needs a **key**, a **name** and the addresses Kale may send use
 - **Sign-out return address:** `https://<your-site>/signout-callback-oidc`.
 - Addresses must be `https://`. Plain `http://` is accepted only for `localhost`, and only by a Kale running for local development; a shared Kale accepts `https://` only.
 
-**In the admin UI:** open **Applications**, press **New application**, fill in the form and press **Create**. The dialog then shows the **client secret once**: copy it now and store it safely. Kale keeps only a hash of it, so it can't show it again; if it's lost, open the application and use **New secret**. The old secret keeps working for a while (7 days by default), so your running instances don't fail before they get the new one (§15).
+**On a shared Kale** (test, production), ask the Kale team, or register in the admin UI: open **Applications**, press **New application**, fill in the form and press **Create**. The dialog then shows the **client secret once**: copy it now and store it safely. Kale keeps only a hash of it, so it can't show it again; if it's lost, open the application and use **New secret**. The old secret keeps working for a while (7 days by default), so your running instances don't fail before they get the new one (§15).
 
-**Locally, in one step, once your projects exist:** `./scripts/register-app.sh orders --web http://localhost:5199 <Orders.Api folder> <Orders.Web folder>` registers the application and writes every setting (the secret included) into the user secrets of all the listed projects. You can then skip the rest of this step, and the `dotnet user-secrets` commands in steps 4 and 7. List every project of the application in that one command: running it again later needs `--new-secret`, which writes a new secret everywhere you list (the old one keeps working for a while, like a new secret from the admin UI). See the [quick start](quickstart.en.md).
-
-`register-app.sh` needs a checkout of the Kale repository on your machine (and Podman and `jq`). Without one, register in the admin UI (above) and set the settings yourself with `dotnet user-secrets` (steps 4 and 7).
-
-**Or locally, with a command:**
+**On the local Kale**, create your projects first (for now `dotnet new web -n Orders.Api` and `dotnet new web -n Orders.Web` are enough; steps 2 and 7 fill them in), then register once for all of them, in the Kale repository:
 
 ```bash
-podman exec -i kale-authservice dotnet AuthService.dll admin create-application \
-  orders "Orders" http://localhost:5199/signin-oidc http://localhost:5199/signout-callback-oidc
+./scripts/register-app.sh orders --web http://localhost:5199 <Orders.Api folder> <Orders.Web folder>
 ```
 
-It prints only the client secret, so you can pipe it straight into a secret store (step 4).
+It registers the application and writes every setting (the secret included) into the .NET user secrets of each listed project, so you can skip the `dotnet user-secrets` commands in steps 4 and 7. List every project of the application in that one command: running it again later needs `--new-secret`, which writes a new secret into the projects you list (the old one keeps working for a while, like a new secret from the admin UI). The script needs a checkout of the Kale repository (and Podman and `jq`); without one, register in the admin UI (above) and set the settings with `dotnet user-secrets` (steps 4 and 7). See also the [quick start](quickstart.en.md).
+
+> The same registration without the script: `podman exec -i kale-authservice dotnet AuthService.dll admin create-application orders "Orders" http://localhost:5199/signin-oidc http://localhost:5199/signout-callback-oidc`. It prints only the client secret, so you can pipe it straight into a secret store (step 4).
 
 > The client secret is a password. Never commit it, never put it in `appsettings.json`, an environment variable in a compose file, or a log. Locally use .NET user secrets; in containers use a Podman secret mounted as a file (step 4).
 
@@ -249,7 +246,7 @@ record NewOrder(string Item);
 - **One attribute with several operations means OR:** `[Authorize(OrderOperations.OrderCreate, OrderOperations.OrderApprove)]` lets in users with either.
 - **Several attributes mean AND:** every one of them must pass.
 - **No attribute means public:** anyone can call the endpoint, even without a token.
-- **ASP.NET Core's plain `[Authorize]` (or `RequireAuthorization()`) means any signed-in user:** a valid token whose Kale session is still active, whatever operations the role holds. It answers like `[Authorize(...)]`: **401** when the session has ended (also while the token itself is still valid), **503** when Kale can't be reached. `AddKaleAuth` does this by changing ASP.NET Core's default policy, and a fallback policy (`options.FallbackPolicy`, for endpoints without any attribute) that only requires a signed-in user (`RequireAuthenticatedUser()` and nothing else). Kale leaves any other default or fallback policy your application sets as it is, and that policy then checks only what it says; add `.RequireKaleSession()` to it to keep the session check: `options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("department").RequireKaleSession().Build();`
+- **ASP.NET Core's plain `[Authorize]` (or `RequireAuthorization()`) means any signed-in user:** a valid token whose Kale session is still active, whatever operations the role holds. It answers like `[Authorize(...)]`: **401** when the session has ended (also while the token itself is still valid), **503** when Kale can't be reached. `AddKaleAuth` adds the session check to ASP.NET Core's default policy, and to a fallback policy (`options.FallbackPolicy`, for endpoints without any attribute) if yours is only `RequireAuthenticatedUser()`. A default or fallback policy that checks anything else is left alone: add `.RequireKaleSession()` to it yourself, e.g. `options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("department").RequireKaleSession().Build();`
 - It works the same on controllers and actions (`samples/SampleApp/MyNotesController.cs` is a runnable one):
 
 ```csharp
@@ -275,14 +272,27 @@ public class OrdersController : ControllerBase
 **Checking in code, and "what may this user do?":** `AddKaleAuth` also registers `KaleAccess<YourOperations>`, for what an attribute can't express: a decision inside a method, or telling a front end which buttons to show. It asks exactly what `[Authorize(...)]` asks (the session must be active; the role's operations, implications included), from the same caches.
 
 ```csharp
+// In Program.cs above (with using System.Security.Claims; at the top).
 app.MapGet("/me/operations", async (ClaimsPrincipal user, KaleAccess<OrderOperations> access) =>
     (await access.GetOperationsAsync(user)).Select(operation => operation.ToString())).RequireAuthorization();
 
-// Inside a method: approve only small orders without OrderApprove.
-if (order.Total > 1000 && !await access.HasAsync(user, OrderOperations.OrderApprove))
+// Inside a method: everyone who may read orders sees open ones; approved ones only those who may approve.
+app.MapGet("/orders/{id:int}", [Authorize(OrderOperations.OrderRead)] async (
+    int id, ClaimsPrincipal user, KaleAccess<OrderOperations> access) =>
 {
-    return Results.Forbid();
-}
+    var order = orders.Find(o => o.Id == id);
+    if (order is null)
+    {
+        return Results.NotFound();
+    }
+
+    if (order.Approved && !await access.HasAsync(user, OrderOperations.OrderApprove))
+    {
+        return Results.Forbid();
+    }
+
+    return Results.Ok(order);
+});
 ```
 
 `HasAsync` is `false`, and `GetOperationsAsync` empty, for a user without an active Kale session (no `sid`, or the session ended). When Kale can't be reached and nothing cached can stand in, both throw `AuthServiceUnreachableException`: answer 503 (or show the buttons as unavailable), never guess. `samples/SampleApp`'s `GET /me` returns the caller's `sub` and operations this way.
@@ -329,7 +339,7 @@ info: Auth.Client.OperationRegistrationService[...]
 
 If Kale isn't reachable yet, the application keeps trying in the background (with growing waits, up to 30 seconds) and serves requests meanwhile. Until it has loaded Kale's signing keys, users' tokens can't be checked (**401**); if Kale stops answering later, checks fail closed with **503**. Calling the API now gives **401** without a token. Users get in once an administrator has given them access (next step).
 
-**Health check:** `AddKaleAuth` adds a health check named `kale` (`KaleAuthSetup.HealthCheckName`, also its tag), reported by `app.MapHealthChecks("/health")`. It is **Healthy** once Kale has accepted your operations, **Degraded** until then (Kale not reached yet; it keeps trying), and **Unhealthy** when Kale rejected them (see the next section's names rule): then every protected request is refused until you fix the enum and deploy again. A default `/health` answers 200 for Degraded and 503 for Unhealthy, so a container whose Kale starts after it isn't marked unhealthy, but one whose operations were rejected is, and the deployment shows it. To keep Kale out of a liveness probe, map that probe with a filter, e.g. `app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = check => !check.Tags.Contains(KaleAuthSetup.HealthCheckName) })`. A failed re-registration later (every 5 minutes) keeps it Healthy: the operations registered earlier stay.
+**Health check:** `AddKaleAuth` adds a health check named `kale` (`KaleAuthSetup.HealthCheckName`, also its tag), reported by `app.MapHealthChecks("/health")`. It is **Healthy** once Kale has accepted your operations, **Degraded** until then (Kale not reached yet; it keeps trying), and **Unhealthy** when Kale rejected them (see the names rule in step 3): then every protected request is refused until you fix the enum and deploy again. A default `/health` answers 200 for Degraded and 503 for Unhealthy, so a container whose Kale starts after it isn't marked unhealthy, but one whose operations were rejected is, and the deployment shows it. To keep Kale out of a liveness probe, map that probe with a filter, e.g. `app.MapHealthChecks("/alive", new HealthCheckOptions { Predicate = check => !check.Tags.Contains(KaleAuthSetup.HealthCheckName) })`. A failed re-registration later (every 5 minutes) keeps it Healthy: the operations registered earlier stay.
 
 `AddKaleAuth` registers its own `IAuthorizationMiddlewareResultHandler` (`KaleAuthorizationResultHandler`), which turns Kale's refusals into 401 and 503. If your application needs its own result handler, derive it from `KaleAuthorizationResultHandler` and call `base.HandleAsync` for what it doesn't handle; any other result handler stops startup with a message saying so (it would turn those refusals back into 403).
 
@@ -434,8 +444,9 @@ if (me.status === 401) {
 
 - **Sign-in:** authorization code + PKCE with scopes `openid offline_access`, claim names as Kale writes them (`sub`, `sid`). The sign-in lasts at most **8 hours from sign-in**, like a Kale session, however often tokens are renewed. The cookie is httpOnly, SameSite=Lax, and Secure outside Development/Testing.
 - **Fresh tokens:** a minute before the access token expires, the next request renews it with the refresh token and keeps the new refresh token. Parallel requests of one user share one renewal.
-- **Session ended** (stopped by an administrator, the user signed in on another device, access or role removed): Kale refuses the renewal, and the user is signed out **of this application only**. Often your API's `[Authorize]` check (in this project or another) notices first: a `fetch` gets **401**. `/auth/login` then asks Kale before trusting the sign-in (it renews the token even while it's fresh). The next page the browser opens (e.g. `/auth/login` after that 401, or a protected page) goes to Kale's sign-in, and Kale asks for the password instead of signing the user straight back in, which would end their session on the other device in turn. The user stays signed in to Kale itself: their other applications keep signing them in without a password. Asking for the password here relies on a cookie (`kale.<key>.ask-password`): a convenience against ending the session on the other device, not a security guarantee (a cleared cookie means a plain sign-in). The user's own sign-out (`POST /auth/logout`) signs out at Kale too, also after the session ended (the marker keeps what that needs, encrypted). So an administrator stopping a session ends only that application's sign-in; to make someone enter the password everywhere, disable the user or change their password.
-- **Sign-out:** your server ends the Kale session itself (Kale's gRPC `EndSession`, with your application's own credentials), so its tokens stop working even if the browser never gets to Kale's sign-out page (a closed tab, or Kale's own sign-in cookie ran out). If Kale can't be reached for that, the sign-out still goes on (logged as a warning), and the session ends at Kale's sign-out page or when it expires.
+- **Session ended** (stopped by an administrator, the user signed in on another device, access or role removed): the user is signed out **of this application only**. What they see: a `fetch` gets **401** (often from your API's `[Authorize]` check, before the renewal notices), and the next page they open goes to Kale's sign-in, which asks for the password instead of signing them straight back in (that would end their session on the other device in turn). Their other applications keep signing them in without a password. To make someone enter the password everywhere, disable the user or change their password.
+  - How: `/auth/login` asks Kale before trusting a sign-in (it renews the token even while it's fresh), and a cookie (`kale.<key>.ask-password`) makes the next sign-in ask for the password. That cookie is a convenience, not a security guarantee: without it, the sign-in is a plain one. It also keeps, encrypted, what the user's own sign-out (`POST /auth/logout`) needs to sign out at Kale after the session ended.
+- **Sign-out:** your server ends the Kale session itself (Kale's gRPC `EndSession`, with your application's own credentials), so its tokens stop working even if the browser never gets to Kale's sign-out page (e.g. a closed tab). If Kale can't be reached for that, the sign-out still goes on (logged as a warning), and the session ends at Kale's sign-out page or when it expires.
 - **Kale unreachable:** the user stays signed in; the next request tries again. Only a refusal from Kale signs anyone out.
 - **Not signed in:** a protected endpoint answers a `fetch` with **401**, and sends a page that's being opened to Kale's sign-in. Signed in but not allowed: **403**.
 - **Sign-in refused by Kale** (e.g. the user has no access to your application): the browser comes back to `returnUrl` with `?kaleError=access_denied`, so your front end shows its own message. If that page needs sign-in itself, it answers **401** instead of sending the browser to Kale again (which would refuse again at once).
@@ -449,7 +460,25 @@ if (me.status === 401) {
 
 **Things to keep in mind:**
 
-- **Return addresses must match exactly** what's registered in Kale (step 1), including the port. Behind a reverse proxy, forward the original scheme and host (`app.UseForwardedHeaders()`): the return address and the same-origin checks are built from them.
+- **Return addresses must match exactly** what's registered in Kale (step 1), including the port.
+- **Behind a reverse proxy** that terminates TLS, your server sees `http` (and maybe the proxy's host name), while the return address and the same-origin checks are built from the request's scheme and host. Tell ASP.NET Core which proxy to believe, then call `app.UseForwardedHeaders()` first. On its own, `app.UseForwardedHeaders()` changes nothing: by default it reads no header.
+
+```csharp
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    // The scheme the browser used. Add ForwardedHeaders.XForwardedHost (with AllowedHosts) only if your proxy
+    // doesn't pass the public Host header on as it is.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.KnownProxies.Add(IPAddress.Parse("10.0.0.5"));   // your proxy's address: only its headers count
+});
+
+var app = builder.Build();
+app.UseForwardedHeaders();   // first, before everything else
+```
+
 - **What your API's refusals mean:** **401**: not signed in, or the Kale session has ended (stopped, signed in elsewhere, user disabled, access or role removed); open the sign-in page. **403**: signed in, but the role lacks the operation; show a "not allowed" message, don't retry in a loop. **503**: Kale couldn't be reached to check the session; nobody gets in meanwhile, try again in a moment.
 
 ## 12. Other front ends and languages (plain HTTP)
@@ -502,7 +531,7 @@ curl -s http://auth.kale.localhost:8080/connect/token -u "orders:<client secret>
   -d grant_type=refresh_token -d "refresh_token=<refresh_token>"
 ```
 
-**6. Sign out:** send the browser to `connect/endsession` with `id_token_hint=<id_token>` and `post_logout_redirect_uri=<a registered sign-out return address>`. Kale ends the session and clears its own sign-in cookie. That needs the browser to get there with a valid Kale sign-in cookie, so also end the session from your server first: gRPC `kale.auth.v1.SessionService/EndSession` with `session_id` = the ID token's `sid`, authenticated with your application's client-credentials token (`grant_type=client_credentials`; the contract is `sessions.proto` in `Kale.Auth.Contracts`). Ending a session that has ended already succeeds; another application's session is `NOT_FOUND`.
+**6. Sign out:** send the browser to `connect/endsession` with `id_token_hint=<id_token>` and `post_logout_redirect_uri=<a registered sign-out return address>`. Kale ends the session the ID token names (with or without its own sign-in cookie), and signs the browser out of Kale too if it's signed in there as that user. A browser that never gets there (a closed tab) leaves the session open, so also end it from your server first: gRPC `kale.auth.v1.SessionService/EndSession` with `session_id` = the ID token's `sid`, authenticated with your application's client-credentials token (`grant_type=client_credentials`; the contract is `sessions.proto` in `Kale.Auth.Contracts`). Ending a session that has ended already succeeds; another application's session is `NOT_FOUND`.
 
 **Errors at sign-in** come back to your return address as `?error=...`:
 
@@ -511,12 +540,14 @@ curl -s http://auth.kale.localhost:8080/connect/token -u "orders:<client secret>
 | `access_denied` | The user has no active access to your application, or no role in it, or it is deactivated. |
 | `login_required` | You sent `prompt=none` and the user isn't signed in at Kale. |
 | `account_selection_required` | You sent `prompt=none` and the user has to choose a role. |
+| `interaction_required` | You sent `prompt=none` and the user has to set up two-step sign-in first (Kale requires it there). |
 
 **Optional sign-in parameters:**
 
 - **`prompt=login`:** always ask for the password.
 - **`prompt=none`:** never show a page; return one of the errors above instead.
 - **`max_age=<seconds>`:** ask for the password again if the last sign-in is older than that.
+- **`kale_role=<role id>`:** sign in with that role instead of the default role or the role picker, e.g. to let a user switch roles: while the user's Kale sign-in lasts, they aren't asked for the password, and the new session (with the new role) ends the old one. A role the user doesn't hold is ignored: Kale then uses the default role, or asks, as without the parameter. The role id is in the address of the role's page in the admin UI.
 
 **An API in another language:** `Kale.Auth.Client` is for .NET. For an API written in another language:
 
@@ -535,13 +566,15 @@ A desktop application (WPF, or any .NET app on a user's computer) can't keep a c
 
 The **`Kale.Auth.Desktop`** package does all of it. It has no dependencies and targets plain `net10.0`, so it works in WPF, WinForms, console apps and on any OS.
 
-**1. Turn on desktop sign-in** for your application (it's off by default): in the admin UI open **Applications**, then your key, and choose **Turn on desktop sign-in**. Locally, `./scripts/register-app.sh orders --desktop <project>...` does it while registering, and `admin desktop-sign-in orders on` does it later.
+**1. Turn on desktop sign-in** for your application (it's off by default): in the admin UI open **Applications**, then your key, and choose **Turn on desktop sign-in**. Locally, `./scripts/register-app.sh orders --desktop <project>...` does it while registering, and later `podman exec kale-authservice dotnet AuthService.dll admin desktop-sign-in orders on`.
 
 **2. Add the package** to the desktop project:
 
 ```bash
 dotnet add package Kale.Auth.Desktop
 ```
+
+(Without a NuGet feed, build it in the Kale repository like the others: `dotnet pack src/Auth.Desktop -c Release -o ./packages`. It needs no other Kale package.)
 
 **3. Sign in and call your API.** One `KaleDesktopSignIn` for the whole app (it keeps the tokens):
 
@@ -564,7 +597,7 @@ var api = new HttpClient(new KaleBearerHandler(signIn) { InnerHandler = new Http
 var orders = await api.GetStringAsync("orders");
 ```
 
-In a **WPF** window (with `using System.Net;` and `using System.Net.Http.Json;`):
+In a **WPF** window (with `using System.ComponentModel;`, `using System.Net;` and `using System.Net.Http.Json;`):
 
 ```csharp
 public partial class MainWindow : Window
@@ -584,7 +617,18 @@ public partial class MainWindow : Window
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadOrdersAsync();
 
-    private async void SignOut_Click(object sender, RoutedEventArgs e) => await _signIn.SignOutAsync();
+    private async void SignOut_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await _signIn.SignOutAsync();   // forgets the tokens here, then opens Kale's sign-out in the browser
+        }
+        catch (Exception error) when (error is Win32Exception or IOException)
+        {
+            // Signed out here; the browser couldn't be opened (or your RefreshTokenStore failed).
+            MessageBox.Show(error.Message);
+        }
+    }
 
     private async Task LoadOrdersAsync(bool signInIfNeeded = true)
     {
@@ -615,9 +659,10 @@ public partial class MainWindow : Window
             UserName.Text = _signIn.User?.Name;
             return true;
         }
-        catch (Exception error) when (error is KaleSignInException or TimeoutException or HttpRequestException)
+        catch (Exception error) when (error is KaleSignInException or TimeoutException or HttpRequestException or Win32Exception)
         {
-            // Kale refused (e.g. no access), the user didn't finish in the browser, or Kale is unreachable.
+            // Kale refused (e.g. no access), the user didn't finish in the browser, Kale is unreachable, or no browser
+            // could be opened.
             MessageBox.Show(error.Message);
             return false;
         }
@@ -650,21 +695,22 @@ public partial class MainWindow : Window
 | How long one password entry lasts | Kale's own sign-in lasts 8 hours from the password, and a session started near its end runs its own 8 hours: one password entry can cover up to 16 hours in one application. |
 | When the session starts | When your application exchanges the code for tokens, not when Kale shows the sign-in page or sends the code. |
 | The user signs in again (another device, another browser) | Their earlier session **in your application** ends once the new sign-in's code is exchanged; its tokens are refused. Sessions in other applications stay. |
-| An administrator stops a session, disables the user, removes their access or role | The session ends. Your API refuses its token within about a second (within 20 seconds if its stream to Kale is interrupted). Refreshing is refused at once. |
+| An administrator stops a session, disables the user, removes their access or role | The session ends. Your API refuses its token within about a second (within 20 seconds if its event stream from Kale is interrupted). Refreshing is refused at once. |
 | An administrator deactivates your application | Nobody can sign in to it, and every open session in it ends. After it is reactivated, users sign in again: the old sessions don't come back. |
 | An administrator changes a role's operations | Applies to signed-in users within about a second (within 5 minutes if its stream to Kale is interrupted). |
-| Kale doesn't answer | Answers already cached are used until they run out (20 seconds for a session, 5 minutes for a role's operations). Then your API asks Kale again. If Kale doesn't answer within 5 seconds, the last answer stays usable for up to 5 more minutes; after that your API refuses (503). It never lets people in without an answer from Kale, and an answer that an event has already removed (a stopped session, an edited role) isn't used again. |
+| Kale doesn't answer | Answers already cached are used until they run out (a session's: 2 minutes while the event stream from Kale is up, 20 seconds while it's down; a role's operations: 5 minutes). Then your API asks Kale again. If Kale doesn't answer within 5 seconds, the last answer stays usable for up to 5 more minutes; after that your API refuses (503). It never lets people in without an answer from Kale, and an answer that an event has already removed (a stopped session, an edited role) isn't used again. |
 | The user has several roles | Kale asks which one at sign-in, unless their access has a default role. One session has one role. To use another role, the user signs in again and picks it. |
 
 ## 15. Going to production
 
 - **Kale's address** is `https://` (`Kale:Authority`). Remove `AllowInsecureHttpDevOnly`: your application refuses to start with it outside Development/Testing.
 - **gRPC** goes to the same `https://` address by default; leave `Kale:GrpcAddress` unset unless the Kale team gives you another one.
+- **The network:** your servers need outbound HTTPS with HTTP/2 to Kale (port 443, or the port in Kale's address). Each instance keeps one gRPC stream open for Kale's events for as long as it runs: a proxy or firewall on the way must allow HTTP/2 and must not cut long-lived connections or buffer them. When the stream drops, the log says `The invalidation stream ended; reconnecting in …` (section 16).
 - **Kale's certificate from your own (internal) CA:** your application must trust that CA, like any other https client on the machine. Put the CA certificate in the machine's trust store: on Windows the "Trusted Root Certification Authorities" store; in a Linux container mount it and set `SSL_CERT_FILE` to it (as Kale's production example does for its sample application; that file then replaces the system's list, so give it every CA your application needs), or add it with `update-ca-certificates`. Never switch certificate checks off. (`KaleAuthOptions.BackchannelHandler` could carry a check of its own, but such a handler sends no HTTP/2 keep-alive pings on the event stream, so prefer the trust store.)
 - **Secrets as files:** the client secret is a mounted file (a Podman secret), read through `Kale:ClientSecretFile`, never an environment variable.
 - **A new secret without downtime:** when Kale gives you a new client secret, the old one keeps working for a while (7 days by default; the Kale team sees the exact time). Replace your Podman secret and restart your instances one by one (the secret is read at startup); tell the Kale team when all of them run with the new one, so they can retire the old one. After a leak they can stop the old one at once instead.
 - **Register your production addresses** in Kale (`https://…/signin-oidc`, `https://…/signout-callback-oidc`). Each environment can have its own Kale application and secret.
-- **A web front end (`Kale.Auth.Web`)** keeps its users' sign-ins encrypted with ASP.NET Core Data Protection. Persist its keys (e.g. `builder.Services.AddDataProtection().PersistKeysToFileSystem(...)` on a mounted volume): in a container they are otherwise lost on every restart, and every user is signed out. With several instances, share those keys and register a shared `IDistributedCache` (e.g. Valkey), so every instance knows every sign-in. Behind a reverse proxy, `app.UseForwardedHeaders()` so return addresses use the public `https://` address.
+- **A web front end (`Kale.Auth.Web`)** keeps its users' sign-ins encrypted with ASP.NET Core Data Protection. Persist its keys (e.g. `builder.Services.AddDataProtection().PersistKeysToFileSystem(...)` on a mounted volume): in a container they are otherwise lost on every restart, and every user is signed out. With several instances, share those keys and register a shared `IDistributedCache` (e.g. Valkey), so every instance knows every sign-in. Behind a reverse proxy, configure forwarded headers (section 11, "Behind a reverse proxy") so return addresses use the public `https://` address.
 
 Example `appsettings.Production.json` (with no secrets in it):
 
@@ -682,7 +728,7 @@ Example `appsettings.Production.json` (with no secrets in it):
 
 | Symptom | Likely cause |
 |---|---|
-| Startup fails: "Set KaleAuthOptions.ApplicationKey and ClientSecret." | The secret isn't configured. Locally: `dotnet user-secrets set "Kale:ClientSecret" ...` in the project's folder. (With `dotnet run --no-build`, user secrets set up after the last build aren't seen; run a normal `dotnet run`.) |
+| Startup fails: "Kale isn't configured: set Kale:Authority, Kale:ApplicationKey and Kale:ClientSecret …" (with `services.AddKaleAuth(options => …)`: "Set KaleAuthOptions.ApplicationKey and ClientSecret.") | A setting is missing, usually the secret. Locally, `scripts/register-app.sh` writes them all (step 1), or set the secret yourself: `dotnet user-secrets set "Kale:ClientSecret" ...` in the project's folder. (With `dotnet run --no-build`, user secrets set up after the last build aren't seen; run a normal `dotnet run`.) |
 | Startup fails: "...must use https (AllowInsecureHttpDevOnly is for local development only)." | An `http://` address without `AllowInsecureHttpDevOnly`. |
 | Startup fails about an endpoint's `[Authorize]` | It uses members of another enum than the one given to `AddKaleAuth<T>`. |
 | Startup fails: "KaleAuthOptions.AllowInsecureHttpDevOnly is only allowed in Development and Testing." | `AllowInsecureHttpDevOnly` is set outside Development/Testing. Remove it and use `https://` addresses. |
@@ -691,6 +737,7 @@ Example `appsettings.Production.json` (with no secrets in it):
 | 401 on every call | No token, an expired one, or one made for another application (its `aud` isn't your key). |
 | 401 for a user who was signed in | Their Kale session ended (stopped by an administrator, signed in on another device, user disabled, access or role removed). They sign in again. |
 | 403 for a user who should be allowed | Their role lacks the operation (check **Roles** in the admin UI). |
+| Log warning, repeating: `The invalidation stream ended; reconnecting in …` | Your instance lost its event stream from Kale: Kale restarted, or a proxy or firewall cuts long-lived HTTP/2 connections (section 15). Meanwhile cached answers run out sooner (20 seconds for a session). Once in a while is normal; every few minutes is a network setting to fix. |
 | 503 from your API | Kale isn't reachable from your API (check `Kale:GrpcAddress` and that Kale runs), and no answer it cached earlier can stand in. |
 | Sign-in ends at your site with `error=access_denied` (with `Kale.Auth.Web`: `?kaleError=access_denied`) | The user has no active access or no role in your application (step 6), or the application is deactivated. |
 | Log of a web front end: `Couldn't end the user's Kale session from the server` | Kale's gRPC isn't reachable from it (check `Kale:GrpcAddress`, locally `http://localhost:8081/`). The sign-out still worked here; the session ends at Kale's sign-out page or when it expires. |
@@ -707,7 +754,8 @@ Example `appsettings.Production.json` (with no secrets in it):
 |---|---|---|
 | `Authority` | yes | Kale's address, e.g. `https://auth.example.com/`. |
 | `ApplicationKey` | yes | Your application's key in Kale. |
-| `ClientSecret` | yes | Your client secret (from user secrets, or read from `ClientSecretFile`). |
+| `ClientSecret` | yes | Your client secret (from user secrets locally). |
+| `ClientSecretFile` | in containers | A file holding the client secret (a mounted Podman secret); read at startup, instead of `ClientSecret`. |
 | `GrpcAddress` | no | Kale's gRPC address when it's not `Authority` (locally `http://localhost:8081/`). |
 | `AllowInsecureHttpDevOnly` | no | Allows `http://` addresses; Development/Testing only. |
 
