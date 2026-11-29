@@ -132,6 +132,7 @@ cp .env.production.example .env
 | Key | Example (test) | On a server |
 |---|---|---|
 | `AUTHSERVICE_IMAGE`, `ADMIN_UI_IMAGE` | `localhost/kale-authservice:1.0.0` | Your image names and the version |
+| `SAMPLEAPP_IMAGE` | `localhost/kale-sampleapp:1.0.0` | Only for the end-to-end check; remove SampleApp on a server (section 13) |
 | `POSTGRES_IMAGE`, `PROXY_IMAGE` | `postgres:18-alpine`, `caddy:2-alpine` | Same |
 | `POSTGRES_DB`, `POSTGRES_USER` | `kale_auth`, `kale` | Same |
 | `AUTH_HOST` | `auth.kale.localhost` | `auth.example.com` |
@@ -187,6 +188,8 @@ openssl rand -hex 24 | tr -d '\n' | podman secret create kale_prod_postgres_pass
 printf 'Kale-%s' "$(openssl rand -hex 16)" | podman secret create kale_prod_admin_password -
 ```
 
+SampleApp (section 13) also needs `kale_prod_sample_client_secret`, its client secret: `production-example.sh` creates it when it registers the `sample` application. Without SampleApp you don't need it.
+
 The admin's password must meet AuthService's rules (at least 12 characters, with an uppercase and a lowercase letter, a digit and a symbol); the command above does. Read it later with `podman secret inspect --showsecret --format '{{.SecretData}}' kale_prod_admin_password`, and change it after the first sign-in if you want a password a person can remember.
 
 After creating the secrets, **store the private keys and the Data Protection certificate somewhere safe** (a password manager or a vault) and delete `certs/*.key` from the server: Podman keeps its own copy. The Data Protection certificate and key are part of every backup (section 16).
@@ -234,7 +237,9 @@ Outside Development, AuthService refuses to start without its production setting
 
 **Optional, nothing by default:** `ForwardedHeaders__KnownProxies__0`, `__1`, ... (addresses) and `ForwardedHeaders__KnownNetworks__0`, ... (networks, e.g. `10.89.0.0/24`): the reverse proxies whose `X-Forwarded-For` (the client's address) and `X-Forwarded-Proto` (`https` at the proxy) AuthService believes. Anyone can send these headers, so only list your proxies. A value that isn't an address or a network stops startup, and so does a network wider than `/8` (IPv4) or `/32` (IPv6). So does `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: ASP.NET Core's own switch would believe the headers from every sender. With it, a proxy may also terminate TLS and send plain HTTP/1.1 (sign-in pages, tokens, admin API); gRPC still needs HTTP/2 over TLS (section 10).
 
-**Trust the proxy's own address**, not the compose network. Every container in the network can send these headers, and so can the network's gateway: in the example that's the admin UI, SampleApp, and connections that come in through the gateway (e.g. from the host). In the example the proxy's address isn't fixed; give it one: a subnet for the network and an address for `proxy` in `compose.production-example.yaml` (`networks: default: ipam: config: - subnet: 10.89.10.0/24` at the end, `ipv4_address: 10.89.10.10` under the proxy's `networks: default:`), then `ForwardedHeaders__KnownProxies__0: 10.89.10.10` for `authservice`. **(Not tried on the example stack.)** Separately, 5 wrong attempts lock one account for 15 minutes; an admin ends a lockout early on the user's page in the admin UI (**Unlock**) or with `admin unlock <user>`, which also works when the only admin is the one locked out.
+**Trust the proxy's own address**, not the compose network. Every container in the network can send these headers, and so can the network's gateway: in the example that's the admin UI, SampleApp, and connections that come in through the gateway (e.g. from the host). In the example the proxy's address isn't fixed; give it one: a subnet for the network and an address for `proxy` in `compose.production-example.yaml` (`networks: default: ipam: config: - subnet: 10.89.10.0/24` at the end, `ipv4_address: 10.89.10.10` under the proxy's `networks: default:`), then `ForwardedHeaders__KnownProxies__0: 10.89.10.10` for `authservice`. **(Not tried on the example stack.)**
+
+**Lockouts** need no setting: 5 wrong attempts lock one account for 15 minutes. An admin ends a lockout early on the user's page in the admin UI (**Unlock**) or with `admin unlock <user>`, which also works when the only admin is the one locked out.
 
 The admin UI's settings:
 
@@ -308,7 +313,7 @@ podman secret inspect --showsecret --format '{{.SecretData}}' kale_prod_admin_pa
 kc up -d --no-deps admin-ui
 ```
 
-(With port 443, leave `:${PUBLIC_HTTPS_PORT}` out of the addresses, or keep it: both mean the same to browsers, but the registered address must match `KALE_ADMIN_UI_URL` exactly.)
+(With port 443 the addresses contain `:443`. That's fine: AuthService and the admin UI both drop a default port before comparing, so `https://kale-admin.example.com:443/signin-oidc` and `https://kale-admin.example.com/signin-oidc` are the same registered address.)
 
 Use `podman exec … dotnet AuthService.dll`, never `dotnet run`: `dotnet run` adds its own first line to standard output, which would end up in the secret. If `bootstrap` fails, its reason is on the screen and no secret is created (Podman refuses empty data). It refuses to run twice; if the secret got lost, see section 20.
 
@@ -333,7 +338,11 @@ On the test (`--cacert certs/ca.crt` because of the example CA):
 
 All three addresses must be the public one. Then sign in to the admin UI in a browser.
 
-For a full end-to-end check, the example also runs **SampleApp**, a small API that uses `Kale.Auth.Client` like your applications will (https, gRPC over TLS, no development switches), and `./scripts/smoke-test.sh deploy/.env` signs a user in, checks allow/deny by role, edits the role and checks that the change arrives over the invalidation stream through the proxy. On a real server, either run that check once and then remove the `sampleapp` service and the `sample` application (admin UI → Applications → deactivate), or leave SampleApp out from the start and check with a real application.
+For a full end-to-end check, the example also runs **SampleApp**, a small API that uses `Kale.Auth.Client` like your applications will (https, gRPC over TLS, no development switches), and `./scripts/smoke-test.sh deploy/.env` signs a user in, checks allow/deny by role, edits the role and checks that the change arrives over the invalidation stream through the proxy. On a real server, either leave SampleApp out from the start and check with a real application, or run that check once and then remove it:
+
+1. The `sampleapp` service from the compose file, and its container: `podman rm -f kale-prod-sampleapp`.
+2. Its secret: `podman secret rm kale_prod_sample_client_secret`.
+3. The `sample` application: admin UI → Applications → sample → **Deactivate** (that only stops it), then **Delete application**, or `podman exec kale-prod-authservice dotnet AuthService.dll admin delete-application sample` (it deletes only a deactivated application).
 
 ## 14. Registering applications, and what to give their teams
 
@@ -344,7 +353,7 @@ podman exec kale-prod-authservice dotnet AuthService.dll admin create-applicatio
   orders "Orders" https://orders.example.com/signin-oidc https://orders.example.com/signout-callback-oidc
 ```
 
-It prints the client secret once. Without the two addresses, the application has only an API (its users can't sign in to it directly). Return addresses must be `https` (plain `http` only for `localhost`).
+It prints the client secret once. Without the two addresses, the application has only an API (its users can't sign in to it directly). Return addresses must be `https`: outside Development, AuthService refuses plain `http`, even for `localhost`.
 
 Give the application's team:
 
@@ -480,7 +489,7 @@ For a larger setup, Podman's Quadlet (systemd units for containers) is the Linux
 
 Good signs: AuthService logs "Listening for invalidation events."; each application logs "Receiving invalidation events from AuthService." and "Operations registered with AuthService".
 
-An application's own log may warn that Data Protection keys are stored in the container and not encrypted (SampleApp did on the test). That's about the application's own Data Protection, not Kale's; for an API it's harmless, for a web front end see the integration guide §14.
+An application's own log may warn that Data Protection keys are stored in the container and not encrypted (SampleApp did on the test). That's about the application's own Data Protection, not Kale's; for an API it's harmless, for a web front end see the integration guide §15.
 
 ## 20. Troubleshooting
 
@@ -512,4 +521,8 @@ Kale runs the same way on Windows with Podman machine (Podman's Linux VM, on WSL
 - **Trusting your CA** (Edge and Chrome use Windows' store), in PowerShell: `Import-Certificate -FilePath deploy\certs\ca.crt -CertStoreLocation Cert:\CurrentUser\Root`. Firefox has its own store.
 - `*.localhost` names resolve to this machine in Edge, Chrome and `curl.exe`, so the example of section 2 works as it is.
 - **Port 443:** if publishing it fails inside the machine, either keep a high port (as the example does with 9443) or allow low ports in the VM: `podman machine ssh "echo net.ipv4.ip_unprivileged_port_start=443 | sudo tee /etc/sysctl.d/90-kale-ports.conf && sudo sysctl --system"`.
-- **A TLS-inspecting company proxy** breaks image pulls and builds with certificate errors: the Podman machine has to trust the proxy's root certificate (see PR #68).
+- **A TLS-inspecting company proxy** breaks image pulls and builds with certificate errors: every HTTPS connection is re-signed with the proxy's root certificate, which the Podman machine and the build steps don't trust. Two things need it (PEM file, e.g. `proxy-ca.crt`), **(not tried with the production example)**:
+  - **The Podman machine**, for image pulls: `podman machine ssh "sudo tee /etc/pki/ca-trust/source/anchors/proxy-ca.crt >/dev/null && sudo update-ca-trust" < proxy-ca.crt`.
+  - **The image builds**, for `dotnet restore`, `apk` and `npm ci`: mount the machine's CA bundle read-only into the build steps (`podman build --volume /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/ssl/certs/ca-certificates.crt:ro ...`, and for npm an `.npmrc` with `cafile=` pointing at it). The images come out the same as without the proxy.
+  
+  The handover guide's [first day](../handover/handover.en.md#2-your-first-day) section lists the other Windows hurdles found so far.

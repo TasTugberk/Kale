@@ -1,8 +1,8 @@
 # Kale documentation / Kale belgeleri
 
-Kale is a central authentication and authorization service (AuthService), a thin client package for applications (`Kale.Auth.Client`), and an admin UI.
+Kale is a central authentication and authorization service (AuthService), three thin client packages for applications (`Kale.Auth.Client` for APIs, `Kale.Auth.Web` for web front ends' servers, `Kale.Auth.Desktop` for desktop applications), and an admin UI.
 
-Kale; merkezî bir kimlik doğrulama ve yetkilendirme servisi (AuthService), uygulamalar için ince bir istemci paketi (`Kale.Auth.Client`) ve bir yönetim arayüzünden oluşur.
+Kale; merkezî bir kimlik doğrulama ve yetkilendirme servisi (AuthService), uygulamalar için üç ince istemci paketi (API'ler için `Kale.Auth.Client`, web arayüzlerinin sunucusu için `Kale.Auth.Web`, masaüstü uygulamaları için `Kale.Auth.Desktop`) ve bir yönetim arayüzünden oluşur.
 
 | If you… / Eğer… | Read / Okuyun |
 |---|---|
