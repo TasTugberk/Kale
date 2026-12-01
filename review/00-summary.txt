@@ -1,0 +1,96 @@
+KALE REVIEW - SUMMARY
+=====================
+Date: 2026-11-12. Reviewed at commit f8dfdb8 (main).
+
+How this review was done
+------------------------
+- By reading the code. Nothing was built or run, and no code was changed.
+- Every finding comes from reading; none was confirmed by a failing test.
+  Treat each as "check this", not as a proven bug.
+- Read in full: src/AuthService (except the migrations, the .cshtml views,
+  GroupEndpoints.cs, ServerKeyProtection.cs, ConfigureServerKeys.cs and most
+  of AdminCommands.cs), src/Auth.Client (InvalidationListener.cs only
+  skimmed), src/Auth.Contracts, docs/DESIGN.md, the English integration guide
+  and quick start, compose.yaml, scripts/register-app.sh, samples/SampleApp.
+- Read in part: admin-ui (the sign-in flow, the server helpers and the users
+  area; the other areas follow the same pattern and were not read).
+- Not read: the test code (only file names and test names), the Turkish
+  guide (only checked that it has the same headings), the other scripts,
+  docs/design/phase-3-openiddict.md, the Containerfiles.
+
+Severity words
+--------------
+HIGH    wrong or missing behaviour that users or integrating teams will hit
+MEDIUM  a real gap, but with a workaround or a limited effect
+LOW     small, cheap to fix, or unlikely
+NOTE    a decision to be aware of, not a defect
+
+Files
+-----
+src-AuthService.txt        the service: domain rules, data flow, readability
+src-Auth.Client.txt        the package applications install
+src-Auth.Contracts.txt     the gRPC and event contracts
+admin-ui.txt               the admin UI
+docs.txt                   integration guide and project docs
+scripts-and-compose.txt    local stack
+samples.txt                SampleApp
+tests.txt                  test gaps that follow from the findings
+
+Overall picture
+---------------
+The core is logically built. The domain rules are in one place each
+(RoleEditor, UserAccess, GroupEditor, SessionStopper, SessionCheck), every
+change that ends a session saves its event in the same transaction, the
+database enforces cross-application integrity, and the code is easy to read:
+short methods, comments that say why. Protecting an API takes one package,
+one enum, one line in Program.cs and an attribute per endpoint.
+
+The weak spots are at the edges of the sign-in flow, in what an integrating
+application still has to build itself, and in a few missing account
+features.
+
+The findings that matter most
+-----------------------------
+1. HIGH  No way to change or reset a password, anywhere.
+         (src-AuthService.txt, A1)
+2. HIGH  Applications cannot learn a user's name. The tokens carry only the
+         user id, and there is no user-info endpoint or gRPC call.
+         (src-AuthService.txt, A2; docs.txt, D2)
+3. HIGH  The session is created, and the earlier one ended, when the
+         authorize request arrives, not when the code is redeemed. Any web
+         page can end a user's session in an application by sending their
+         browser to an authorize address.
+         (src-AuthService.txt, S1)
+4. MEDIUM Sign-out does not end the session when Kale's own sign-in cookie
+         has expired, which is normal late in a session. The user is told
+         they signed out; the refresh token keeps working.
+         (src-AuthService.txt, S2)
+5. MEDIUM A stopped session gets 403, the same answer as "not allowed", and
+         endpoints without an operation do not check the session at all.
+         (src-Auth.Client.txt, C1, C2)
+6. MEDIUM Operation registration is "last instance to start wins". An old
+         version starting during a rolling deployment or a rollback marks
+         the new operations obsolete until a new instance restarts.
+         (src-AuthService.txt, O1)
+7. MEDIUM A web front end needs about 100 lines of hand-written sign-in
+         code; the package offers nothing for it.
+         (src-Auth.Client.txt, C3)
+8. MEDIUM Groups give roles but not access: every member still needs an
+         access row per application, one user at a time.
+         (src-AuthService.txt, G1)
+9. MEDIUM Every application needs its own RabbitMQ connection in production
+         and refuses to start without it. Nothing says who creates the
+         broker user or which rights it needs.
+         (src-Auth.Client.txt, C4; docs.txt, D4)
+10. MEDIUM No guide for running Kale itself in production, no CI, no
+         licence file, and docs/README.md is an unfilled template.
+         (docs.txt, D5-D7)
+
+Maintainability, the main points
+--------------------------------
+- Row-lock SQL is repeated as raw strings in six classes, and the lock order
+  is explained in comments spread over them. One small class with named
+  locks would hold the order in one place. (src-AuthService.txt, M1)
+- Two advisory locks share the number 1002 by accident. (M2)
+- Admin endpoints check "does it exist" and the service checks again; about
+  fifteen copies of the same four lines. (M3)

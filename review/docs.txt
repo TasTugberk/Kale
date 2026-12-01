@@ -1,0 +1,91 @@
+docs - FINDINGS
+===============
+From reading only. The samples in the guide were not run.
+Read: docs/DESIGN.md, docs/integration/guide.en.md, quickstart.en.md,
+the headings of docs/README.md. The Turkish guide and quick start were only
+compared by heading count (equal: 20 and 8). docs/design/
+phase-3-openiddict.md was not read.
+
+What is good
+------------
+- The quick start really is five steps, and register-app.sh removes the
+  manual secret handling.
+- The guide starts from zero, explains the words, and has a "what to
+  expect" table and a troubleshooting table that match the code I read.
+- It is honest about limits (the name clash, Turkish letters in enum
+  names, 403 meaning two things).
+
+
+D1. MEDIUM  The web sign-in sample is 100 lines every team must copy
+    Where: guide.en.md:344-473
+    See src-Auth.Client.txt, C3. As a document it is clear; as an
+    integration step it is the largest piece of code a team writes, and the
+    part most likely to be copied with mistakes. Two details in it:
+    - Line 419: POST /logout has no check that the request comes from the
+      site itself. The admin UI has one for the same case
+      (admin-ui/src/app/logout/route.ts:11). A reader will copy the sample.
+    - Line 441: properties.GetTokenValue("expires_at")! throws if the
+      cookie has no tokens (an older cookie, or SaveTokens off).
+
+D2. MEDIUM  "Store your own data about users keyed by sub" has no how
+    Where: guide.en.md:267
+    The guide says the token has no name or e-mail and to keep your own
+    user data. It does not say where the application gets the name from in
+    the first place; today there is no source
+    (src-AuthService.txt, A2). A developer will stop here.
+
+D3. MEDIUM  Two things integrating teams will ask are not covered
+    - Calling another application's API. A user's token is for one
+      application key, and an application's own token works only on Kale.
+      So "orders" cannot call "billing" as the user or as itself. The guide
+      should say so, and what to do instead.
+    - Endpoints for "any signed-in user". The guide lists [Authorize(op)]
+      and "no attribute means public" (line 246) but not that ASP.NET
+      Core's plain [Authorize] skips the session check
+      (src-Auth.Client.txt, C2).
+
+D4. MEDIUM  Production section leaves the hard parts to "ask the Kale team"
+    Where: guide.en.md:566-586
+    - RabbitMQ: who creates the application's broker user, and which
+      permissions it needs (declare and bind an exclusive queue, read from
+      kale.invalidation, nothing else).
+    - gRPC needs HTTP/2 end to end; a reverse proxy in front of Kale must
+      pass it. Not mentioned.
+    - "Each environment can have its own Kale application and secret"
+      (line 572): the key is the audience and the operation prefix, so
+      "orders-test" would mean different operation names. If the intent is
+      one Kale per environment, say that.
+    - Rotating the client secret without downtime: not possible today
+      (src-AuthService.txt, P1); the guide should say what to expect.
+
+D5. MEDIUM  No guide for running Kale itself
+    There is no document for whoever deploys AuthService and the admin UI
+    in production: TLS or a proxy (and forwarded headers, without which the
+    https-only checks refuse requests), the Data Protection certificate,
+    RabbitMQ with amqps, the bootstrap command, backups, running two
+    instances, upgrades and migrations. The facts are in CLAUDE.md, written
+    for contributors, not for operators.
+
+D6. LOW  docs/README.md is an unfilled template
+    Where: docs/README.md:58 ("Run (replace with the startup project once
+    it exists)")
+    It reads like a generated skeleton and does not describe Kale. Either
+    fill it or remove it; docs/integration/README.md is the real entry.
+
+D7. LOW  No root README, no licence, no CI
+    The repository root has no README.md and no LICENSE, and there is no
+    .github (or other) pipeline. The project requires open-source
+    dependencies but does not state its own licence. The build and the 495
+    tests run only when someone runs them by hand.
+
+D8. LOW  DESIGN.md and CLAUDE.md differ in small ways
+    - DESIGN.md:50 lists Session.Status; the code deliberately has EndedAt
+      only (CLAUDE.md says so). DESIGN.md was not updated.
+    - DESIGN.md:29 asks for "a pluggable secret-provider abstraction".
+      There is none; secrets are read from files directly. Fine as a
+      decision, but it is not listed under CLAUDE.md's decisions.
+    - CLAUDE.md is about 120 lines of dense decisions and is the only place
+      many rules are written. It is accurate where I checked, but the
+      domain rules (what "active" means, who may end a session, the lock
+      order) deserve a short document of their own that a new teammate can
+      read in ten minutes.

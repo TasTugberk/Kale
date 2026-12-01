@@ -1,0 +1,306 @@
+src/AuthService - FINDINGS
+==========================
+From reading only; nothing was run. Severity words are in 00-summary.txt.
+Paths are relative to src/AuthService.
+
+What is good
+------------
+- One owner per rule: roles change only in RoleEditor, sessions end only in
+  SessionStopper, access only in UserAccess, groups only in GroupEditor.
+- SessionCheck holds the whole "active" definition in one query, used by
+  GetSession, token refresh and the admin API alike.
+- Every change that must reach client caches saves its outbox row in the
+  same SaveChanges.
+- The database enforces what matters: composite foreign keys, the operation
+  name prefix, restrict on sessions.
+- Methods are short and comments say why.
+
+
+------------------------------------------------------------------
+A. MISSING ACCOUNT FEATURES
+------------------------------------------------------------------
+
+A1. HIGH  No password change and no password reset
+    Where: Admin/UserEndpoints.cs:21-31, Pages/Account/, Admin/AdminCommands.cs
+    A search of src and admin-ui/src for ResetPassword, ChangePassword and
+    RemovePassword finds nothing. A password is set once, at creation
+    (UserCreator.CreateAsync), and never again.
+    Effect: a user who forgets their password is locked out for good; the
+    only ways back are a new account or editing the database. A leaked
+    password cannot be replaced. The first admin's password, set at
+    bootstrap, is permanent.
+    Suggest: an admin "set password" endpoint (through a domain service that
+    also stops the user's sessions) and a self-service change page.
+
+A2. HIGH  Applications cannot learn who a user is
+    Where: Tokens/TokenClaims.cs:27-29, Hosting/AuthServerSetup.cs:76-79,
+           Grpc/SessionGrpcService.cs:22-28
+    Tokens carry sub and sid only (a DESIGN.md rule for the access token).
+    The ID token has the same two claims, there is no userinfo endpoint, and
+    the gRPC API returns only a user id. So an application has no way to
+    show "signed in as Ayşe" or "approved by ...".
+    Effect: each application must keep its own copy of user names, filled by
+    hand, which is the duplication Kale exists to remove.
+    Suggest: name and user name in the ID token (it is not the access
+    token, so the DESIGN.md rule still holds), or a gRPC GetUser call for
+    users who have access to the calling application.
+
+A3. MEDIUM  No user edit, no delete, no second factor
+    Where: Admin/UserEndpoints.cs:21-31
+    A display name or user name cannot be corrected after creation. Users
+    and applications cannot be deleted (only deactivated). User.cs mentions
+    MFA, but nothing implements it.
+
+A4. LOW  Account lockout can be used against the only admin
+    Where: SignIn/SignInSetup.cs:23-26, Pages/Account/Login.cshtml.cs:37
+    Five wrong passwords lock an account for 15 minutes, and nothing limits
+    attempts per address. Anyone who knows the admin's user name can keep
+    that account locked. LastAdminCheck does not count a lockout.
+
+
+------------------------------------------------------------------
+S. SIGN-IN, SIGN-OUT AND SESSIONS (data flow)
+------------------------------------------------------------------
+
+S1. HIGH  The session starts, and the earlier one ends, before the code is
+          redeemed
+    Where: SignIn/AuthorizeEndpoint.cs:55, SignIn/UserSignIn.cs:57-70
+    connect/authorize calls UserSignIn.StartAsync, which ends the user's
+    open session in that application and saves a new one, then issues the
+    code. Whether anyone redeems the code does not matter.
+    Effect 1: any web page can send a signed-in user's browser to
+      connect/authorize?client_id=orders&redirect_uri=<registered address>
+      &response_type=code&code_challenge=...&code_challenge_method=S256
+    The kale.signin cookie is SameSite=Lax, so it is sent on that
+    navigation. The application throws the unexpected code away, but the
+    user's real session in "orders" has already ended. The client id and
+    return address are not secrets. EndSessionEndpoint.cs:27-29 guards
+    against exactly this kind of forced sign-out; this path goes around it.
+    Effect 2: every abandoned authorize request leaves an open session for
+    8 hours, shown in the admin UI's session list, that nobody uses.
+    Suggest: end the earlier sessions and create the new one when the code
+    is exchanged (the token endpoint already loads the session there), or
+    create it at authorize as "pending" and activate it at exchange.
+
+S2. MEDIUM  Sign-out can leave the session open without saying so
+    Where: SignIn/EndSessionEndpoint.cs:38-51
+    The session is stopped only if this browser still has a valid
+    kale.signin cookie for the same user. That cookie lives 8 hours from the
+    password entry (SignInSetup.cs:51-52); the session lives 8 hours from
+    the sign-in to the application. Example: password at 09:00, sign-in to
+    "orders" at 12:00, sign-out at 18:00. The cookie ended at 17:00, so the
+    session is not stopped, yet the user is redirected as if signed out. The
+    refresh token works until 20:00.
+    Suggest: stop the session named by the id_token_hint whenever the hint
+    is valid and the request comes with the application's registered
+    post-logout address; or give applications a gRPC "end my session" call
+    authenticated by their client credentials.
+
+S3. NOTE  One password entry can last up to 16 hours
+    Where: SignIn/SignInSetup.cs:51-52, SignIn/UserSignIn.cs:63
+    A session started just before the sign-in cookie ends runs 8 more
+    hours. "8 h absolute" is per session, not per password entry. Worth a
+    line in CLAUDE.md so nobody assumes otherwise.
+
+S4. LOW-MEDIUM  Deactivating an application does not stop its sessions
+    Where: Applications/ApplicationService.cs:171-183
+    Disabling a user stops their sessions so that enabling later does not
+    bring them back (Users/UserAccounts.cs:9-13). Deactivating an
+    application only sets a flag: its sessions are refused while it is
+    inactive and work again when it is reactivated, with their old refresh
+    tokens. The two rules disagree. No event is sent either; client
+    applications notice through PERMISSION_DENIED on their next lookup.
+
+S5. LOW  "One open session per user and application" is not a database rule
+    Where: Persistence/Configurations/SessionConfiguration.cs:34-35
+    CLAUDE.md says integrity is enforced by constraints. This rule rests on
+    the row lock in UserSignIn.cs:104-106 alone. A partial unique index is
+    not possible as it stands, because an expired session keeps ended_at
+    NULL; it would be if sign-in also ended expired ones.
+
+S6. LOW  "Open" is defined two ways
+    Where: SignIn/UserSignIn.cs:111 (ended_at IS NULL and not expired);
+           Users/UserAccess.cs:58, :113, Users/UserAccounts.cs:48,
+           Groups/GroupEditor.cs:159, Roles/RoleEditor.cs:65 (ended_at IS
+           NULL only)
+    The second form also "stops" sessions that expired days ago and sends a
+    SessionStopped event for each. Harmless, but one shared query
+    ("open sessions of ...") would remove the difference.
+
+S7. LOW  Leftover template endpoint
+    Where: Program.cs:84
+    GET / answers "Hello World!". Login.cshtml.cs:41 sends a user who opens
+    the login page directly to it after signing in.
+
+
+------------------------------------------------------------------
+O. OPERATIONS AND ROLES
+------------------------------------------------------------------
+
+O1. MEDIUM  Registration is "last instance to start wins"
+    Where: Operations/OperationRegistrar.cs:75-85,
+           ../Auth.Client/StartupServices.cs:51-67
+    Each instance sends its enum once, at startup, and whatever is missing
+    from that list becomes obsolete. During a rolling deployment, or after a
+    crash and restart of an old instance, or a rollback, the old version
+    registers last and marks the new version's operations obsolete. The new
+    instances registered already and do not do it again, so their new
+    endpoints refuse everyone until one of them restarts.
+    Suggest: register again every few minutes, or send a version with the
+    list and ignore an older one, or delay obsoleting (mark only after the
+    operation has been missing for some time).
+
+O2. LOW-MEDIUM  Registration changes what roles hold but sends no event
+    Where: Operations/OperationRegistrar.cs:117
+    Adding or removing [Implies], or an operation becoming obsolete or
+    active again, changes the effective operations of existing roles. No
+    RoleEdited row is queued, so client caches keep the old answer for up to
+    5 minutes. An instance that serves a request before its own registration
+    finishes caches the old answer too: a new endpoint whose operation is
+    implied by an existing one can refuse for 5 minutes after a deployment.
+    Suggest: queue RoleEdited for the application's roles when a
+    registration changed anything, or have the client clear its role cache
+    after a registration that reports changes.
+
+O3. NOTE  A reactivated operation gets its old grants back
+    Where: Operations/OperationRegistrar.cs:62-65
+    role_operations rows stay when an operation becomes obsolete. If the
+    member returns to the enum months later, every role that had it has it
+    again, silently. Fine if intended; worth a line in the guide.
+
+
+------------------------------------------------------------------
+G. GROUPS AND ACCESS (domain rules)
+------------------------------------------------------------------
+
+G1. MEDIUM  A group gives roles but not access
+    Where: Groups/GroupEditor.cs:42-71, SignIn/UserSignIn.cs:123-133
+    Sign-in needs an active user_applications row per user. Adding a user to
+    a group whose roles belong to "orders" does not create one, and there is
+    no group-level access. So onboarding a team means: add each member to
+    the group, then open each user and press "Give access" for each
+    application. The guide calls groups "handy for teams"; for access they
+    save nothing. The setup command assign-role does create the access row
+    (AdminCommands usage text, line 38-39); the admin API does not, so the
+    two paths differ.
+    Suggest: decide one rule. Either a group can carry access to an
+    application, or assigning a role (directly or by group) creates the
+    access row when there is none.
+
+G2. MEDIUM  Group changes run one query per member, inside locks
+    Where: Groups/GroupEditor.cs:133-167
+    Removing a role from a group or deleting it locks every member's user
+    row, then runs IsAdminAsync per member (twice for admins), one session
+    query per member and one HoldsRoleAsync per open session. For a group of
+    2,000 that is several thousand queries in one transaction, and none of
+    those users can sign in until it commits. Two set-based queries would
+    do: "which members lost a role" and "their open sessions with that
+    role".
+
+G3. LOW  The callback hides the flow
+    Where: Groups/GroupEditor.cs:122 (TakeAwayAsync with Func<Task> change)
+    It works and is commented, but a new reader has to follow three callers
+    through a lambda to see what is saved when. Three plain methods sharing
+    two helpers ("lock group and members", "stop sessions whose role is no
+    longer held") would read top to bottom.
+
+
+------------------------------------------------------------------
+M. MAINTAINABILITY
+------------------------------------------------------------------
+
+M1. MEDIUM  Row locks are raw SQL strings repeated across six classes
+    Where: SignIn/UserSignIn.cs:36, :97-106; Users/UserAccess.cs:128;
+           Users/UserAccounts.cs:31; Roles/RoleEditor.cs:52, :153;
+           Groups/GroupEditor.cs:128, :133;
+           Applications/ApplicationService.cs:102, :144
+    The same "SELECT 1 FROM users WHERE id = ... FOR UPDATE" appears three
+    times, and the rule that makes them safe (user, then roles, then access
+    row) lives in comments in different files. Someone adding a seventh
+    place has to find and read all of them.
+    Suggest: one small class, e.g. RowLocks, with named methods
+    (LockUserForChangeAsync, LockUserForSignInAsync, LockRoleAsync, ...) and
+    the order written once at its top.
+
+M2. LOW  Two advisory locks use the same number by accident
+    Where: Admin/LastAdminCheck.cs:15-16 (1002), Keys/KeyRing.cs:24 (1002)
+    Both take pg_advisory_xact_lock(1002, 0). The comment in LastAdminCheck
+    says it is distinct from registration's 1001, but nobody compared it
+    with KeyRing. Result: an hourly key refresh and a last-admin change wait
+    for each other. Harmless today; it shows why the numbers belong in one
+    file.
+
+M3. LOW-MEDIUM  "Does it exist?" is checked twice, in about fifteen places
+    Where: Admin/UserEndpoints.cs:83-87, :96-99, :109-112, :122-125;
+           Admin/RoleEndpoints.cs:72-75, :84-87, :96-99;
+           Admin/ApplicationEndpoints.cs:65-68, :78-81, :91-94
+    Each endpoint queries for the id and returns 404, then the service
+    queries again and throws InvalidOperationException if it is missing. An
+    item deleted between the two checks gives a 500, not a 404.
+    Suggest: the services throw one NotFoundException; the filter in
+    AdminApi.cs:56-66 that already turns ValidationException into 400 turns
+    it into 404. The endpoint checks then go away.
+
+M4. LOW  Lock order is not the same everywhere; a deadlock becomes a 500
+    Where: Users/UserAccess.cs:53-63 against Roles/RoleEditor.cs:52-78
+    Setting a user's default role locks the access row, then (through the
+    foreign key) the role. Deleting that role locks the role, then the
+    access rows that use it as default. Two admins doing both at the same
+    moment for the same user and role can deadlock; PostgreSQL ends one,
+    which surfaces as a server error. Rare, and retrying works. Nothing
+    turns SQLSTATE 40P01 into "try again".
+
+M5. LOW  Small inconsistencies
+    - Applications/ApplicationService.cs:55, :116: the name is stored as
+      typed; role and group names are trimmed.
+    - ApplicationService.cs:159-165: RotateSecretAsync updates the client
+      without the lock UpdateAsync takes (line 102) to avoid a stale
+      concurrency token.
+    - ApplicationService.cs:173: SetActiveAsync uses SingleAsync, the other
+      methods SingleOrDefaultAsync with a message.
+    - Roles/RoleEditor.cs:35-37: the role is renamed in memory before the
+      "name is free" check; the order reads backwards.
+    - Keys/KeyRotationPolicy.cs:26: KeyRotationPlan.SigningKeyId is also
+      the current encryption key (KeyRing.cs:79 reads it for both).
+    - Admin endpoints return anonymous objects, so the admin UI's
+      TypeScript types (admin-ui/src/lib/users.ts) can drift unseen.
+
+M6. LOW  Validation messages are English only
+    Where: every ValidationException, e.g. Roles/RoleEditor.cs:90, :126
+    The admin UI is Turkish by default and shows these texts as they are
+    (admin-ui/src/lib/admin-requests.ts:129). A stable error code next to
+    the text would let the UI translate.
+
+
+------------------------------------------------------------------
+P. OPERATIONS AND SCALE
+------------------------------------------------------------------
+
+P1. MEDIUM  A new client secret stops the old one at once
+    Where: Applications/ApplicationService.cs:158-165
+    There is no overlap. Rotating a production application's secret means
+    its running instances fail their next token request (within 10 minutes)
+    and then refuse every user until redeployed with the new secret. For
+    many applications, rotation without downtime needs two valid secrets for
+    a while.
+
+P2. LOW-MEDIUM  Lists have no paging
+    Where: Admin/UserEndpoints.cs:33-39, Admin/SessionEndpoints.cs:39-55
+    GET /users returns every user and GET /sessions every open session. Fine
+    for hundreds; with one Kale for a whole organisation the admin UI will
+    load tens of thousands of rows per page view.
+
+P3. LOW  The gRPC policy does not check the audience itself
+    Where: Grpc/AppCaller.cs:22-28
+    CLAUDE.md describes AppCaller as "aud urn:kale:auth-api". The code
+    checks sub == client_id and no sid, which gives the same result today
+    because only client-credentials tokens look like that. An explicit
+    audience check would make the rule visible and survive a future token
+    type.
+
+P4. NOTE  Each session check costs three queries
+    Where: Grpc/SessionGrpcService.cs:14-24
+    Application lookup, session lookup, active check. Clients ask every 20
+    seconds per active session, so 10,000 signed-in users mean about 1,500
+    queries a second on Kale. Not a problem now; worth knowing before many
+    applications join.
