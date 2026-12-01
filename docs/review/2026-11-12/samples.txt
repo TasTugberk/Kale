@@ -1,0 +1,27 @@
+samples/SampleApp - FINDINGS
+============================
+From reading only. Read: Program.cs, appsettings.json. Not read: the
+Containerfile, SampleOperations.cs, Note.cs, launchSettings.json.
+
+What is good
+------------
+- 33 lines, and it shows the whole API-side integration: AddKaleAuth, two
+  protected endpoints, an anonymous health check.
+- The end-to-end tests run this real Program, so the sample cannot rot.
+
+
+Y1. MEDIUM  The sample shows only the easy half
+    Where: samples/SampleApp/Program.cs
+    It is an API only. There is no sample web front end that signs a user
+    in, refreshes the token and signs out; that code exists only as text in
+    the guide (guide.en.md:344-473), where nothing compiles or tests it.
+    Since the guide says its samples "were run against a real Kale", a
+    samples/SampleWeb project, used by the end-to-end tests, would keep
+    that true by itself and give teams something to copy that is known to
+    work.
+
+Y2. LOW  Cases a real application meets are not shown
+    - An endpoint for any signed-in user (and the session-check gap that
+      comes with it; src-Auth.Client.txt, C2).
+    - Reading who is calling (sub) and using it.
+    - A controller; the guide has one, the sample does not.

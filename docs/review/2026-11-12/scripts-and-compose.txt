@@ -1,0 +1,50 @@
+scripts and compose.yaml - FINDINGS
+===================================
+From reading only; nothing was run.
+Read: compose.yaml (first 150 non-comment lines, which covers every
+service), scripts/register-app.sh. NOT read: dev-stack.sh, dev-db.sh,
+smoke-test.sh, publish-client.sh, browser-test.sh, env.sh, the
+Containerfiles, .env.example.
+
+What is good
+------------
+- compose.yaml: every value from .env with a clear "set X in .env" error,
+  passwords only as Podman secrets, health checks and depends_on conditions
+  on every service, a one-shot migration container that holds only the
+  database secret.
+- register-app.sh checks everything it can before it asks Kale for a secret
+  (which is shown once), keeps the secret out of the terminal and the
+  process list, and ends with the two lines of code to add.
+
+
+X1. LOW-MEDIUM  register-app.sh needs the Kale repository on the developer's
+                machine
+    Where: scripts/register-app.sh (whole script), quickstart.en.md:5
+    To connect a project, a developer in another team must clone Kale, run
+    Podman and have jq. That is fine while Kale's own team is the user. For
+    "many projects", a shared development Kale plus a way to register
+    against it (the admin UI already can; a small dotnet tool could write
+    the user secrets) would remove the clone.
+
+X2. LOW  Every local application shares RabbitMQ's one user
+    Where: compose.yaml (sampleapp: Kale__RabbitMqUri and
+    kale_rabbitmq_password)
+    SampleApp connects as the broker's default (administrator) user. Good
+    enough locally, but it is the only example of broker access there is,
+    so production setups will copy it. See docs.txt, D4.
+
+X3. LOW  An application run with dotnet run gets no events
+    Where: compose.yaml (rabbitmq has no published port);
+    register-app.sh writes no Kale:RabbitMqUri
+    Documented in the guide (guide.en.md:82): caches then run out by time.
+    A developer testing "stop session" locally waits up to 20 seconds and a
+    role edit up to 5 minutes, which can look like a bug. Publishing the
+    broker on APP_BIND_ADDRESS, as is done for gRPC, would make local
+    behaviour match production.
+
+X4. NOTE  The local stack is HTTP only
+    Where: compose.yaml (OpenIddict__AllowInsecureHttpDevOnly,
+    Grpc__AllowInsecureDevOnly, amqp://)
+    By decision. The cost is that the TLS paths (https issuer, gRPC over
+    TLS, amqps, Secure cookies) are never exercised before production.
+    Worth one compose profile or a test that runs with certificates.

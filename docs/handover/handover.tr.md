@@ -125,7 +125,7 @@ PR #68 (`scripts/dev-stack.ps1`) bunların hepsini otomatikleştiriyor ama bekle
 
 ## 4. Açık işler, riskler ve eksikler
 
-Her satırın bir GitHub issue'su var. İş listesini issue'larda tutun: yeni işleri buraya değil oraya ekleyin. Bu tabloyu yalnızca bir konu kapandığında ya da yeni bir risk ayrı bir satırı hak ettiğinde güncelleyin.
+#79–#129 arasındaki işlerin çoğu 12 Kasım 2026 tarihli kod incelemesinden çıktı ([docs/review/2026-11-12](../review/2026-11-12/00-summary.txt), İngilizce). Özet dosyası her bulguya ne olduğunu söyler. Her satırın bir GitHub issue'su var. İş listesini issue'larda tutun: yeni işleri buraya değil oraya ekleyin. Bu tabloyu yalnızca bir konu kapandığında ya da yeni bir risk ayrı bir satırı hak ettiğinde güncelleyin.
 
 | Konu | Neden önemli | Issue |
 |---|---|---|

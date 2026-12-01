@@ -1,0 +1,63 @@
+tests - FINDINGS
+================
+The test code was NOT read and the tests were NOT run. This file is based
+on file names, the test names in SignIn/SignInFlowTests.cs, a count, and
+two searches. It lists tests that the findings in the other files call for;
+it does not judge the quality of the existing tests.
+
+What can be said
+----------------
+- About 495 [Fact]/[Theory] attributes across tests/ (counted with grep).
+- The layout mirrors the service: one folder per area, database constraint
+  tests separate from service tests, end-to-end tests that run the real
+  SampleApp.
+- Test names in SignInFlowTests.cs are full sentences that state the rule
+  ("Refreshing_fails_once_the_role_is_taken_away").
+- The six tests DESIGN.md asks for (implication closure, cross-application
+  isolation, audience rejection, session stop with a valid token, role edit
+  taking effect, idempotent registration) each have a file whose name
+  matches. I did not open them to confirm.
+
+
+Tests that would show the findings (none found by name or search)
+-----------------------------------------------------------------
+T1. For src-AuthService.txt, S1
+    "An authorize request whose code is never redeemed does not end the
+    user's current session." Today this should fail.
+
+T2. For src-AuthService.txt, S2
+    "Signing out after Kale's sign-in cookie has expired still ends the
+    session." A search of SignIn/SignOutTests.cs for expired-cookie or
+    other-browser cases found nothing. Today this should fail.
+
+T3. For src-AuthService.txt, O1
+    "An older instance registering after a newer one does not make the
+    newer one's operations obsolete." Today this should fail.
+
+T4. For src-AuthService.txt, O2
+    "After a registration that changes an implication, a client's cached
+    role operations are refreshed." Today this should fail (no event).
+
+T5. For src-Auth.Client.txt, C1 and C2
+    "A stopped session gets 401, not 403", and "an endpoint with plain
+    [Authorize] refuses a stopped session's token."
+
+T6. For src-AuthService.txt, M2
+    A test that lists every advisory-lock number and fails on a duplicate.
+    Trivial once the numbers live in one class.
+
+T7. For src-AuthService.txt, M4
+    "Setting a default role while that role is deleted ends with a clear
+    refusal or a retry, not a server error." Concurrency tests are slow to
+    write; do this one only if the lock order is being reworked anyway.
+
+Other gaps
+----------
+T8. No test runs with TLS (https issuer, gRPC over TLS, amqps). The
+    production-only branches of the startup checks are tested
+    (Startup/ConfigurationValidationTests.cs exists), but the working TLS
+    path is not, as far as file names show.
+
+T9. There is no CI, so nothing guarantees these tests ran before a merge
+    (docs.txt, D7). CLAUDE.md asks for the real output in each PR
+    description, which depends on the author.

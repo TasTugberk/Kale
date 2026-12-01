@@ -1,0 +1,64 @@
+admin-ui - FINDINGS
+===================
+From reading only; nothing was run.
+Read: src/lib/auth-flow.ts, server.ts, admin-requests.ts, sessions.ts,
+users.ts; src/app/login, logout, signin-oidc routes; src/app/users (page and
+actions). The other areas (applications, roles, groups, sessions,
+test-token), the components, config.ts and the tests were NOT read; they
+follow the same layout, so the notes on structure should carry over, but
+bugs in them would not have been seen.
+
+What is good
+------------
+- The decisions are in plain TypeScript without Next.js (auth-flow.ts,
+  admin-requests.ts, users.ts) and the routes only wire them up. This is
+  easy to follow and to test.
+- Tokens never reach the browser; the cookie is an unguessable id.
+- Parallel calls share one token renewal (auth-flow.ts:150-158).
+- Every action starts with requireSameOrigin(); passwords never return in
+  form state (users.ts:88-91).
+
+
+U1. MEDIUM  The features missing in the service are missing here too
+    There is no page to set a user's password, edit a user, or page through
+    long lists, because the admin API has none (src-AuthService.txt, A1,
+    A3, P2). Listed here so the UI work is not forgotten when the API gains
+    them.
+
+U2. LOW-MEDIUM  A short Kale outage signs every admin out
+    Where: src/lib/auth-flow.ts:174-179
+    A failed token renewal ends the session whether Kale refused it or was
+    just unreachable for a moment. The comment says this is on purpose
+    ("simple"). The cost: an admin in the middle of a form at the moment of
+    a restart loses it and must enter the password again. Telling "refused"
+    (invalid_grant) from "could not reach" and retrying the second would
+    keep the simplicity for the case that matters.
+
+U3. LOW  Refusal texts are English inside a Turkish page
+    Where: src/lib/admin-requests.ts:129
+    The reason comes from AuthService as English text and is shown as it
+    is. See src-AuthService.txt, M6.
+
+U4. LOW  Any 403 ends the session
+    Where: src/lib/auth-flow.ts:142-145
+    Correct while every endpoint needs only auth.Admin. If the admin API
+    ever gets a second operation, a 403 for "not this operation" would sign
+    the admin out. Tied to src-Auth.Client.txt, C1.
+
+U5. NOTE  One instance only
+    Where: src/lib/sessions.ts:18-23
+    Sessions are in memory, so the UI cannot run as two instances and a
+    restart signs admins out. Documented and acceptable; listed so it is a
+    known limit when planning production.
+
+U6. LOW  CLAUDE.md no longer matches
+    Where: package.json:32,36; src/app/globals.css:1
+    CLAUDE.md says "Pages use system fonts and plain CSS only". The UI uses
+    Tailwind. It is compiled at build time, so the isolated-network rule
+    still holds, but the sentence is out of date.
+
+U7. NOTE  Changes of several items are not atomic
+    Where: src/lib/admin-requests.ts:50-61
+    Assigning five roles is five requests; a refusal at the third leaves
+    two made. Documented in the code. A batch endpoint would remove it if
+    admins find it confusing.

@@ -1,0 +1,109 @@
+src/Auth.Client - FINDINGS
+==========================
+From reading only; nothing was run. InvalidationListener.cs was skimmed, the
+rest read in full. Paths are relative to src/Auth.Client.
+
+What is good
+------------
+- For an API the integration is as small as it can be: AddKaleAuth<T>(),
+  an enum, an attribute.
+- Startup errors say what to set and how (KaleAuthSetup.cs:35-42).
+- It fails closed, and mistakes in the enum or in [Authorize] stop startup
+  instead of failing requests later.
+- TimedCache.cs:20-22, :37-46 handles the hard case correctly: a lookup that
+  started before an eviction does not store its stale answer afterwards.
+
+
+C1. MEDIUM  A stopped session gets 403, the same as "not allowed"
+    Where: OperationAuthorization.cs:72-98
+    When the session is no longer active the handler simply does not
+    succeed, so ASP.NET Core answers 403. A front end cannot tell "your
+    session ended, sign in again" from "your role lacks this operation".
+    With one session per user and application, "ended" is common: signing in
+    on a second device ends the first. The guide tells developers to treat
+    403 as both (guide.en.md:481), and the admin UI drops the session on any
+    403 (admin-ui/src/lib/auth-flow.ts:142-145), which shows the workaround
+    is already needed.
+    The same 403 is given when Kale does not answer (line 87-92), so an
+    outage looks like a permissions problem to users.
+    Suggest: check the session where the token is validated (JwtBearer's
+    OnTokenValidated), failing authentication, so an ended session gets 401.
+    Answer 503 when Kale cannot be asked. Keep 403 for "lacks the
+    operation".
+
+C2. MEDIUM  Only endpoints with an operation check the session
+    Where: OperationAuthorization.cs:66-99, KaleAuthSetup.cs:86-101
+    The session lookup lives in the operation handler. An endpoint protected
+    with ASP.NET Core's own [Authorize] or RequireAuthorization() (for
+    example "any signed-in user may read their profile") only validates the
+    token, so a stopped session's token works there until it expires, up to
+    10 minutes. Nothing in the package or the guide warns about this.
+    The change suggested in C1 fixes it too.
+
+C3. MEDIUM  Nothing for a web front end's sign-in
+    Where: the package as a whole; guide.en.md:344-473
+    The package covers the API side only. A server-side web application
+    must write its own OpenID Connect setup, token refresh and
+    "sign out here and at Kale" logic: about 100 lines in the guide's
+    sample, to be copied into every project. Copied code is what Kale was
+    built to remove, and the refresh logic is easy to get subtly wrong.
+    Also, AddKaleAuth sets JwtBearer as the default scheme
+    (KaleAuthSetup.cs:86), so one project cannot be both the web front end
+    (cookie) and the API without extra wiring.
+    Suggest: a second entry point, e.g. builder.AddKaleSignIn(), that sets
+    up cookie + OpenID Connect + refresh + the session-ended sign-out, and
+    a handler that attaches the user's access token to an HttpClient.
+
+C4. MEDIUM  Every application needs RabbitMQ in production
+    Where: InvalidationListener.cs:28-38
+    Outside Development the application refuses to start without
+    RabbitMqUri. So each integrating team needs network access to the
+    broker, a broker user, a password secret and amqps. That is a second
+    piece of infrastructure per application for what the code itself calls
+    "eviction hints", with a 20-second fallback already in place.
+    Two more effects of the fanout exchange: every application receives
+    every event (session, role and user ids of all applications), and unless
+    broker permissions prevent it, any application can publish to it.
+    Suggest: let an application opt out in production and accept the
+    20-second / 5-minute delay, with a warning in the log. Longer term, a
+    gRPC stream from Kale would need no broker on the application's side.
+
+C5. LOW-MEDIUM  No imperative check, and no way to ask "what may this user do"
+    Where: SessionAccess.cs:17, AuthorizeAttribute.cs:57-58
+    A front end that hides buttons, or code that must decide inside a
+    method, needs "does this user hold X?". The pieces exist
+    (SessionAccess.GetOperationsAsync, AuthorizeAttribute.PolicyName) but
+    there is no small documented helper such as
+    kale.HasAsync(User, OrderOperations.OrderApprove), and the guide does
+    not mention either.
+
+C6. LOW  Concurrent misses each call Kale
+    Where: TimedCache.cs:27-35
+    When an entry expires, every request that arrives before the first
+    answer makes its own gRPC call. For a role's operations (shared by many
+    users) that is a burst every 5 minutes. Failures are not remembered
+    either: while Kale is down, each request waits the full 5-second
+    deadline (GrpcLookups.cs:10). One shared in-flight call per key would
+    fix the first; a short "Kale is down" memory the second.
+
+C7. LOW  The attribute is not checked by the compiler
+    Where: AuthorizeAttribute.cs:22, ImpliesAttribute.cs:9
+    params object[] accepts anything; a wrong argument fails at startup. A
+    generic attribute ([Authorize<OrderOperations>(...)]) would fail at
+    compile time. DESIGN.md allows either form, so this is a choice.
+    The name clash with ASP.NET Core's [Authorize] (CS0104) is documented in
+    the guide; a different name (e.g. [RequireOperation]) would remove it.
+
+C8. LOW  Long-lived connections never see a DNS change
+    Where: AuthServiceConnection.cs:38-41, :51
+    new HttpClient() and the gRPC channel keep their connections for the
+    life of the process. If Kale moves to another address, applications keep
+    calling the old one until restarted. A SocketsHttpHandler with
+    PooledConnectionLifetime fixes it.
+
+C9. NOTE  A rejected enum leaves the application running with no operations
+    Where: StartupServices.cs:69-74
+    INVALID_ARGUMENT is logged as an error and registration stops. The
+    application keeps serving and refuses every protected request. This is
+    documented; a health check that reports "operations not registered"
+    would make it visible to whoever deploys.

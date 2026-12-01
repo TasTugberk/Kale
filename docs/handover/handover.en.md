@@ -131,7 +131,7 @@ PR #68 (`scripts/dev-stack.ps1`) automates all of this but is paused (section 4)
 
 ## 4. Open work, risks and gaps
 
-Each row has a GitHub issue. Keep the backlog in the issues: add new work there, not here, and update this table only when an item closes or a new risk deserves a line.
+The code review of 2026-11-12 ([docs/review/2026-11-12](../review/2026-11-12/00-summary.txt)) is where most of the work in #79–#129 came from; its summary says what became of each finding. Each row has a GitHub issue. Keep the backlog in the issues: add new work there, not here, and update this table only when an item closes or a new risk deserves a line.
 
 | Item | Why it matters | Issue |
 |---|---|---|

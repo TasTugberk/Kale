@@ -1,0 +1,46 @@
+src/Auth.Contracts - FINDINGS
+=============================
+From reading only. All four .proto files and the project file were read.
+
+What is good
+------------
+- Small, versioned package name (kale.auth.v1), and every file states its
+  error codes.
+- SessionStatus tells clients to deny on any value but ACTIVE, including
+  future ones (sessions.proto:33-34).
+- The registration request refuses an empty list, with the reason written
+  down (registration.proto:22-24).
+
+
+K1. MEDIUM  Nothing lets an application learn about a user
+    Where: sessions.proto:25-31
+    GetSession returns user_id only. See src-AuthService.txt, A2: an
+    application cannot show a user's name. A GetUser call, limited to users
+    with access to the calling application, would belong here.
+
+K2. LOW-MEDIUM  Nothing lets an application end its own session
+    Where: sessions.proto:17-19
+    Sign-out depends on the browser reaching connect/endsession with a
+    still-valid Kale cookie (src-AuthService.txt, S2). An EndSession call
+    with the application's own credentials would make sign-out reliable from
+    the server side.
+
+K3. LOW  Events do not say which application they concern
+    Where: invalidation.proto:14-22
+    Every application instance receives every event and looks up ids it has
+    never seen. Harmless at small scale. It also means each application can
+    observe the session and user ids of all the others
+    (src-Auth.Client.txt, C4).
+
+K4. NOTE  Fields the client does not use
+    Where: sessions.proto:29-30
+    Auth.Client reads status and role_id only (GrpcLookups.cs:18).
+    expires_at could let the client stop asking about a session it knows has
+    expired; user_id is unused. Either use them or note that they are for
+    other clients.
+
+K5. NOTE  No registration version
+    Where: registration.proto:21-26
+    A version or build number in RegisterOperationsRequest is what the
+    service would need to ignore an older instance's list
+    (src-AuthService.txt, O1).
